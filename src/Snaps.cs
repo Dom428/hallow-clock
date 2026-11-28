@@ -1,0 +1,108 @@
+// Hallow Clock - "--snap <folder>": every page, the alert card, the in-game banner and the mini overlay drawn to PNGs in dark and
+// light, from made-up timers / alarms / reminders on a fake clock. Nothing is saved, no window is shown, no sound plays.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace HallowClock
+{
+    public static class Snaps
+    {
+        public static readonly DateTime WhenUtc = new DateTime(2026, 11, 28, 21, 40, 0, DateTimeKind.Utc);
+        public static TimeZoneInfo Zone { get { return Schedule.Zone("GMT Standard Time", TimeZoneInfo.Utc); } }
+
+        public static void All(Application app, string dir)
+        {
+            Directory.CreateDirectory(dir);
+            foreach (var light in new[] { false, true })
+            {
+                Look.IsLight = light; Accent.Hex = Accent.Own; Program.LoadTheme(app);
+                var look = light ? "light" : "dark";
+                var c = Seeded();
+                var mw = new MainWindow(c);
+                Action<string, string> shot = (page, name) => { mw.FormMessage = null; mw.Go(page); Snap.Save(mw, Path.Combine(dir, name + "-" + look + ".png"), 1000, 0); };
+                shot("timers", "timers");
+                shot("alarms", "alarms");
+                shot("stopwatch", "stopwatch");
+                shot("reminders", "reminders");
+                shot("clocks", "clocks");
+                shot("settings", "settings");
+                // the narrowest the window goes (MinWidth): nothing may be cut off
+                Action<string> narrow = page => { mw.FormMessage = null; mw.Go(page); Snap.Save(mw, Path.Combine(dir, page + "-narrow-" + look + ".png"), mw.MinWidth, 0); };
+                narrow("timers"); narrow("alarms"); narrow("settings");
+                c.E.Dismiss(null);
+                shot("timers", "timers-quiet");
+                mw.CloseForReal();
+                // the small windows, each on a stand-in for a game's screen corner
+                var ring = Ringing(c);
+                Piece(Cards.Alert(ring[0], c.S.SnoozeMinutes, null, null, () => { }), Path.Combine(dir, "card-" + look + ".png"), 380);
+                Piece(Cards.Alert(ring[1], c.S.SnoozeMinutes, null, null, null), Path.Combine(dir, "card-missed-" + look + ".png"), 380);
+                Piece(Cards.Banner(ring[0]), Path.Combine(dir, "banner-" + look + ".png"), 480);
+                Piece(Cards.Banner(ring[2]), Path.Combine(dir, "banner-reminder-" + look + ".png"), 480);
+                Piece(Cards.Mini(c.E, c.S.OverlayOpacity), Path.Combine(dir, "overlay-" + look + ".png"), 0);
+            }
+            Console.WriteLine("Snapshots in " + dir);
+        }
+        // one card on a dark "game" backdrop (the banner and the overlay sit over games), padded so nothing touches the edge
+        static void Piece(FrameworkElement el, string path, double width)
+        {
+            el.HorizontalAlignment = HorizontalAlignment.Left;
+            var back = new Border { Padding = new Thickness(20), Child = el, Background = new LinearGradientBrush(Color.FromRgb(0x24, 0x3B, 0x55), Color.FromRgb(0x5A, 0x3A, 0x2A), 30) };
+            var w = new Window { Content = back, Background = Brushes.Transparent, FontFamily = new FontFamily("Segoe UI") };
+            back.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var wd = width > 0 ? width : Math.Ceiling(back.DesiredSize.Width) + 2;
+            Snap.Save(w, path, wd, 0);
+        }
+        static List<Alert> Ringing(Controller c)
+        {
+            return new List<Alert> {
+                new Alert { Id = "s1", Kind = Kinds.Timer, ItemId = "t1", Title = "Pizza", Text = "Time's up", FiredUtc = WhenUtc, DueUtc = WhenUtc },
+                new Alert { Id = "s2", Kind = Kinds.Alarm, ItemId = "a1", Title = "Work", Text = "Weekdays", FiredUtc = WhenUtc, DueUtc = WhenUtc.AddHours(-14.6), Missed = true, MissedNote = "Missed at 07:00 while your PC was asleep" },
+                new Alert { Id = "s3", Kind = Kinds.Reminder, ItemId = "r9", Title = "Reminder", Text = "Stretch and drink some water", FiredUtc = WhenUtc, DueUtc = WhenUtc },
+            };
+        }
+
+        // a controller on made-up data (memory only - never saved)
+        public static Controller Seeded()
+        {
+            var clock = new FakeClock(WhenUtc.AddMinutes(-20), Zone);
+            var d = new ClockData();
+            var c = new Controller(true, clock, new RecordingNotifier(), d);
+            var e = c.E;
+            var pizza = e.AddTimer(15 * 60, "Pizza", true);
+            var laundry = e.AddTimer(45 * 60, "Laundry", true);
+            var tea = e.AddTimer(4 * 60, "Tea", false);
+            clock.AdvanceSeconds(90); tea.Start(clock.UtcNow); clock.AdvanceSeconds(90); tea.Pause(clock.UtcNow);
+            var eggs = e.AddTimer(7 * 60, null, false);
+            e.AddTimer(10 * 60, "Break", false);
+            // the stopwatch: 4 laps
+            e.WatchStart();
+            foreach (var s in new[] { 62.4, 58.9, 61.7, 57.2 }) { clock.AdvanceSeconds(s); e.WatchLap(); }
+            clock.Utc = WhenUtc.AddSeconds(-372 + 900 - 900);   // Pizza has 6:12 left at the snapshot's moment
+            clock.Utc = T.Utc(pizza.EndTicks).AddSeconds(-372);   // Pizza has 6:12 left at the snapshot's moment
+            // alarms
+            e.AddAlarm(7, 0, Alarm.Weekdays, "Work", null);
+            e.AddAlarm(9, 30, Alarm.Weekend, null, null);
+            var once = e.AddAlarm(6, 15, 0, "Airport taxi", null); e.SetAlarmOn(once, false);
+            e.AddAlarm(8, 0, 1 << (int)DayOfWeek.Monday, "Call Kenji", "Tokyo Standard Time");
+            var sn = e.AddAlarm(22, 0, Alarm.Every, "Wind down", null); sn.SnoozeTicks = clock.UtcNow.AddMinutes(7).Ticks;
+            // reminders
+            string err;
+            e.AddReminder("in 25 min to stretch and drink some water", out err);
+            e.AddReminder("tomorrow 8:00 bins out", out err);
+            e.AddReminder("friday at 6pm pay the rent", out err);
+            e.AddReminder("remind me at 11pm back up the save files", out err);
+            // world clocks
+            foreach (var z in new[] { "Eastern Standard Time", "Pacific Standard Time", "Tokyo Standard Time", "AUS Eastern Standard Time", "India Standard Time", "W. Europe Standard Time" }) e.AddClock(z, null);
+            // one timer rings (Laundry, ended a moment ago)
+            laundry.EndTicks = clock.UtcNow.AddSeconds(-1).Ticks;
+            e.Tick();
+            c.S.Overlay = true;
+            return c;
+        }
+    }
+}

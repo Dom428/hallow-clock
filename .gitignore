@@ -1,0 +1,5 @@
+# build output
+HallowClock.exe
+tests/ClockTests.exe
+snaps/
+package/HallowClock.exe

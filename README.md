@@ -1,0 +1,125 @@
+# Hallow Clock
+
+Timers, alarms, a stopwatch and quick reminders that **work around your games**. A Hallow family app for Windows 10 / 11.
+
+- **Timers**: as many as you like, each with a name. Presets (5 / 10 / 15 / 30 min, editable), or type a length: `25`, `1:30`,
+  `1h30`, `90s`. Pause, resume, +1 min, reset. They keep running with the window closed and through a restart.
+- **Alarms**: once, or on the weekdays you pick, with a name. Optionally on another time zone's clock ("Mon 08:00 Tokyo time").
+  Snooze (1 to 30 min). Saved, survive restarts, and ring after sleep.
+- **Stopwatch** with laps (fastest / slowest marked). Keeps counting with the window closed.
+- **Quick reminders** typed the way you'd say them: `in 30 min to stretch`, `in 1h30 pizza`, `20m tea`, `at 9pm call mum`,
+  `tomorrow 8:00 bins out`, `friday at 6pm pay rent`, `tonight at 10 check the oven`. A live preview shows what was understood.
+  Parsed on this PC - no online service.
+- **World clocks** from Windows' own time zone list (no internet), with the difference from you and "summer time" when it applies.
+- **Mini timer overlay** (optional): running timers and the stopwatch in a small always-on-top box. Click-through, never takes
+  focus, only in a corner you pick (top-right by default) on the monitor you pick - it can't be put over the middle of a screen.
+
+## During a full-screen game
+
+Hallow Clock **never takes focus** from a game and **never minimises** it.
+
+| Situation | What you get |
+|---|---|
+| Not gaming | Hallow Clock's card (top-right of the main monitor) with Dismiss / Snooze / Open, or a Windows notification if you prefer. The sound repeats until you answer (up to "Keep ringing for"). |
+| Gaming, 2+ monitors | The card on **another monitor** (like Hallow Gear's pop-up): no focus change, you can click Dismiss / Snooze on it without leaving the game. |
+| Gaming, one monitor | A **quiet banner** in the top corner of the game's screen (click-through, hides after a few seconds). |
+| Sound in a game | Optional, **one short sound** on the default audio device at its own (quieter) volume. Never repeated. |
+
+"Gaming" = a game from a game library folder runs (Steam libraries, XboxGames, Epic, Riot, EA, Ubisoft, `<drive>:\Games` - the same
+rule as Hallow Display / Net) or Windows says a full-screen app is in front. The cards and the banner are their own
+`WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST` windows shown with `SW_SHOWNOACTIVATE`, answering `WM_MOUSEACTIVATE` with
+`MA_NOACTIVATE`; nothing ever touches the game's window. Windows' and the game's volume are never changed - the sound's own samples
+are scaled.
+
+## Sleep, wake and restarts
+
+Every time is kept in UTC and turned into a wall time with the time zone's own rules, so DST changes are right:
+
+- An alarm at a time the clocks skip in spring (e.g. 01:30 in the UK on the last Sunday of March) rings when the clocks jump.
+- An alarm at a time that happens twice in autumn rings the **first** time only.
+- 07:00 stays 07:00 on your clock across a DST change, and follows you if you change the PC's time zone (alarms set on another
+  zone's time stay on that zone).
+- Anything that came due while the PC slept rings as soon as it wakes, **once**, with a note: "Missed at 07:00 while your PC was
+  asleep". A daily alarm missed for three days rings once, then carries on from tomorrow. The same after Hallow Clock wasn't running
+  ("... while Hallow Clock wasn't running").
+- Something nobody answers stops ringing by itself after 15 minutes.
+
+## Sounds
+
+Built-in tones made on this PC (Chime, Bell, Beep, Digital alarm, Soft pulse, Rising - nothing downloaded), your own 16-bit PCM
+`.wav` (read from where it is, up to 8 MB; a file that can't be read falls back to the chime), or Silent. Volume 0-100.
+
+## The Hallow family
+
+- **Single instance** in the tray, or in **Hallow Hub's one Hallow icon** (`tray-host` / `menu` / `invoke`, same as Mixer / Clips / Net).
+  Balloons go through Hub's `notify Clock` when Hub hosts the icon.
+- **Look**: `theme.json` (`%APPDATA%\Hallow\theme.json`) light / dark / system + the Hallow accent; the app's own Look setting wins.
+  Own accent: mint `#4FD8C4`.
+- **Toasts**: AppUserModelID `Hallow.Clock` on its own Start menu shortcut (set at start, only when the shortcut points at this exe),
+  like Hallow Gear / Net. Silent toasts - Hallow Clock plays its own sound at your volume. Never during a game.
+- **Crash reports**: `%APPDATA%\HallowClock\crashes\`, newest 20, stay on this PC; paths and file names are scrubbed out; never a
+  label or reminder text.
+- **Updates**: from GitHub releases of `Dom428/hallow-clock`; asks first, checks the zip's SHA-256 against GitHub's.
+- **Per-monitor DPI v2** manifest (embedded). Runs as you - no admin, no service, no driver. **No registry writes** (start with
+  Windows is Hallow Setup's job; the installer only writes its own Settings > Apps entry).
+
+### Family pipe `HallowFamily.Clock.<user>` and `HallowClock.exe --cmd <line>`
+
+Only this Windows user can open the pipe; never over the network. `--cmd` prints the reply; exit code 0 = ok, 1 = error, 2 = not running.
+
+| Command | Reply |
+|---|---|
+| `ping` | `ok {"app":"Clock","version":"1.0","look":"dark"}` |
+| `status` | `ok` + the same JSON as status.json |
+| `open [timers\|alarms\|stopwatch\|reminders\|clocks\|settings]` | `ok` |
+| `timer <minutes> [label]` | `ok {"id":"t3","seconds":600}` - starts a new timer (minutes 0.1-6000, `2.5` ok) |
+| `remind <minutes> <text>` | `ok {"id":"r2","due":"2026-11-28T21:40:00"}` |
+| `remind <sentence>` | same - `remind in 20 min to stretch`, `remind at 9pm call mum`, `remind tomorrow 8:00 bins` |
+| `stopwatch [start\|stop\|lap\|reset]` | `ok {"running":true,"ms":12345,"laps":2}` |
+| `list` | `ok {"timers":[...],"alarms":[...],"reminders":[...],"stopwatch":{...},"ringing":[...]}` - **with** labels (this user's pipe only) |
+| `pause\|resume\|plus\|reset\|cancel <id>` | `ok` (`plus` = +1 min; `cancel` also removes reminders / alarms) |
+| `dismiss [id]`, `snooze [id]` | `ok {"dismissed":2}` / `ok {"snoozed":1,"minutes":9}` - all ringing, or one |
+| `menu`, `invoke <id>` | Hallow Hub's icon menu (`open`, `timer5`..., `stopwatch`, `overlay`, `dismiss`, `snooze`, `alarms`, `reminders`, `settings`) |
+| `quit` | `ok`, saves and exits |
+
+### status.json (`%APPDATA%\HallowClock\status.json`) - counts and states only
+
+`app, version, updated, running, timers, timersRunning, nextTimerSeconds, alarms, alarmsOn, nextAlarmMinutes, reminders, ringing,
+stopwatchRunning, laps, worldClocks, gaming, overlay, trayHosted, look, lastCrash`. **Never** a timer / alarm label, a reminder's
+words or a game's name.
+
+### What the other Hallow apps need (not changed in this repo)
+
+- **Hallow Hub**: add `"Clock"` to the family list (`Family.Newer`), an icon (`clock` or `hourglass-half`), a one-line description,
+  the status card fields above (all numbers / booleans), and `"Clock"` in `WithSettings` (`open settings` works). Clock answers
+  `tray-host` checks and `menu` / `invoke` like its siblings. Clock has no own start-with-Windows (Hub's checkup `NoOwnStartup` list).
+- **Hallow Setup**: a `HallowApp { Name = "Clock" }` entry (release `Dom428/hallow-clock`, installs to
+  `%LOCALAPPDATA%\Programs\Hallow Clock`, start-with-Windows writes `HallowClock.exe --tray` to HKCU Run as `HallowClock`); the
+  uninstaller should run `HallowClock.exe --cmd quit` first (it saves alarms). Data: `%APPDATA%\HallowClock` (settings.json,
+  clock.json, status.json, crashes\). Add `hallowclock` to the close-apps list.
+- **Hallow Remote**: pipe commands `timer <min> [label]`, `remind <min> <text>` / `remind <sentence>`, `stopwatch start|stop|lap|reset`,
+  `list`, `dismiss`, `snooze`, `pause|resume|plus|cancel <id>`. `list` carries labels for the phone; `status` doesn't.
+
+## Build and test
+
+```powershell
+.\build.ps1           # HallowClock.exe (C# compiler from .NET Framework 4.8 - nothing to install), copied into package\
+.\build.ps1 -Tests    # also tests\ClockTests.exe
+.\tests\ClockTests.exe
+.\HallowClock.exe --snap .\snaps   # every page + card / banner / overlay, dark and light, as PNGs (fake data, nothing saved)
+.\tools\gen-icons.ps1 # src\Icons.g.cs from the sibling repos' Font Awesome data (nothing downloaded)
+.\tools\make-icon.ps1 # src\hallow.ico
+```
+
+Tests (240) run in **test mode** (`HALLOW_CLOCK_TESTDIR` = a temp folder): a **fake clock** for every time-based check and a
+**recording notifier** - no toasts, no sounds, no windows on screen, no tray, its own pipe name and mutex, no update check, no
+installed Hallow app started. Covered: timer maths incl. pause / resume / +1 min, stopwatch laps, alarm scheduling (weekdays,
+once, UK and US DST gaps and repeats, other time zones, the PC changing zone), sleep / wake and restart catch-up with notes,
+snooze / dismiss / auto-stop, the reminder sentence parser (30 sentences + errors) and the entry boxes, game-mode routing (other
+monitor / banner / sound / never a toast), corner placement that never reaches a screen's middle, generated tones and .wav
+scaling, persistence round trip, pipe commands (direct and over a real pipe), status without labels, crash-path scrubbing, and
+every page drawn in dark and light. Files a test makes are deleted by name.
+
+Package: `package\` (`INSTALL.bat`, `Install.ps1`, `Uninstall.ps1`, `README.txt`, `HallowClock.exe`, Font Awesome licence).
+
+Icons: Font Awesome Free 7.3.1 by Fonticons, Inc. - CC BY 4.0 (FontAwesome-LICENSE.txt).

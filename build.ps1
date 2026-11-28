@@ -1,0 +1,33 @@
+# Builds HallowClock.exe with the C# compiler that ships with Windows (.NET Framework 4.8) - nothing to install.
+#   .\build.ps1          the app (also copied into package\)
+#   .\build.ps1 -Tests   also tests\ClockTests.exe (timer maths incl. pause / resume / +1 min, alarm scheduling: weekdays, DST changes,
+#                        time zones, sleep / wake catch-up, snooze, the reminder sentence parser, game-mode alert routing (other monitor /
+#                        banner / sound), persistence round trip, pipe commands over a real pipe, status.json without labels, the
+#                        overlay never over a screen's middle, the pages in dark and light). Tests use a FAKE clock and a recording
+#                        notifier: no toasts, no sounds, no windows on screen, nothing outside their own temp folder.
+param([switch]$Tests)
+$ErrorActionPreference = 'Stop'
+$fw = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
+$wpf = "$fw\WPF"
+$src = Join-Path $PSScriptRoot 'src'
+$out = Join-Path $PSScriptRoot 'HallowClock.exe'
+$refs = "$wpf\PresentationFramework.dll", "$wpf\PresentationCore.dll", "$wpf\WindowsBase.dll", "$fw\System.Xaml.dll",
+    "$fw\System.Windows.Forms.dll", "$fw\System.Drawing.dll", "$fw\System.Runtime.Serialization.dll", "$fw\System.Core.dll",
+    "$fw\System.IO.Compression.dll", "$fw\System.IO.Compression.FileSystem.dll", "$fw\System.Web.Extensions.dll", "$fw\System.Xml.dll",
+    # Windows toast notifications (Windows.UI.Notifications, like Hallow Gear / Net) - Windows' own metadata and the .NET WinRT bridge
+    "$fw\System.Runtime.dll", "$fw\System.Runtime.WindowsRuntime.dll", "$fw\System.Runtime.InteropServices.WindowsRuntime.dll",
+    "$env:WINDIR\System32\WinMetadata\Windows.Foundation.winmd", "$env:WINDIR\System32\WinMetadata\Windows.UI.winmd", "$env:WINDIR\System32\WinMetadata\Windows.Data.winmd"
+# app.manifest: per-monitor DPI aware v2 (embedded), runs as the user
+$common = @('/nologo', '/optimize+', '/platform:anycpu', "/win32icon:$src\hallow.ico", "/win32manifest:$src\app.manifest", "/resource:$src\Theme.xaml,HallowClock.Theme.xaml", "/resource:$src\hallow.ico,HallowClock.hallow.ico") + ($refs | ForEach-Object { "/reference:$_" })
+$files = Get-ChildItem $src -Filter *.cs | ForEach-Object FullName
+& "$fw\csc.exe" @($common + @('/target:winexe', "/out:$out", '/main:HallowClock.Program') + $files)
+if ($LASTEXITCODE -ne 0) { throw "Build failed" }
+$pkg = Join-Path $PSScriptRoot 'package'
+if (Test-Path $pkg) { Copy-Item $out $pkg -Force }
+"Built $out ($([math]::Round((Get-Item $out).Length / 1KB)) KB)"
+if ($Tests) {
+    $t = Join-Path $PSScriptRoot 'tests\ClockTests.exe'
+    & "$fw\csc.exe" @($common + @('/target:exe', "/out:$t", '/main:HallowClock.Tests.Run') + $files + (Get-ChildItem (Join-Path $PSScriptRoot 'tests') -Filter *.cs | ForEach-Object FullName))
+    if ($LASTEXITCODE -ne 0) { throw "Test build failed" }
+    "Built $t"
+}

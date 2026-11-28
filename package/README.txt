@@ -1,0 +1,24 @@
+Hallow Clock 1.0
+================
+
+Timers, alarms, a stopwatch and quick reminders that work around your games.
+
+Install: double-click INSTALL.bat (no admin needed). It goes to %LOCALAPPDATA%\Programs\Hallow Clock, with Start menu and
+Desktop shortcuts. Uninstall from Windows Settings > Apps (or run Uninstall.ps1).
+
+- Timers with names and presets; pause, resume, +1 min.
+- Alarms once or on chosen weekdays (optionally on another time zone's clock), with snooze.
+- Stopwatch with laps.
+- Reminders typed like you'd say them: "in 30 min to stretch", "at 9pm call mum", "tomorrow 8:00 bins out".
+- World clocks (no internet needed).
+- An optional mini timer overlay: click-through, always on top, in a corner you choose.
+
+During a full-screen game Hallow Clock never takes focus and never minimises the game: alerts show on another monitor if you
+have one, or as a quiet banner in the top corner, with an optional short sound.
+
+Alarms are saved, survive restarts and ring after sleep ("Missed at 07:00 while your PC was asleep").
+
+Your data stays on this PC: %APPDATA%\HallowClock (settings.json, clock.json, status.json, crashes\).
+Start with Windows: set it in Hallow Setup.
+
+Icons: Font Awesome Free 7.3.1 by Fonticons, Inc. - CC BY 4.0 (FontAwesome-LICENSE.txt).

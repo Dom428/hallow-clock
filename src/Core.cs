@@ -1,0 +1,501 @@
+// Hallow Clock - the clock itself: timers (pause / resume / +1 min), alarms (one-off or by weekday, snooze, any time zone), the
+// stopwatch with laps, quick reminders and world clocks. Every time is kept in UTC ticks and turned into a local time with the
+// time zone's own rules (so DST changes are right), and everything reads the time from an IClock - the tests use a fake one.
+// Sleep / wake: anything that came due while the PC slept (or while Hallow Clock wasn't running) fires as soon as it's back, once,
+// with a "missed while asleep" note. A repeating alarm that missed several days fires once, then carries on from today.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
+using System.Text;
+
+namespace HallowClock
+{
+    // ---------------------------------------------------------------- time source
+    public interface IClock { DateTime UtcNow { get; } TimeZoneInfo Zone { get; } }
+    public class SystemClock : IClock
+    {
+        public DateTime UtcNow { get { return DateTime.UtcNow; } }
+        public TimeZoneInfo Zone { get { return TimeZoneInfo.Local; } }
+    }
+    public class FakeClock : IClock
+    {
+        public DateTime Utc; public TimeZoneInfo Z;
+        public FakeClock(DateTime utc, TimeZoneInfo zone) { Utc = DateTime.SpecifyKind(utc, DateTimeKind.Utc); Z = zone ?? TimeZoneInfo.Utc; }
+        public DateTime UtcNow { get { return Utc; } }
+        public TimeZoneInfo Zone { get { return Z; } }
+        public void Advance(TimeSpan t) { Utc = Utc.Add(t); }
+        public void AdvanceSeconds(double s) { Utc = Utc.AddSeconds(s); }
+        public DateTime Local { get { return TimeZoneInfo.ConvertTimeFromUtc(Utc, Z); } }
+        // a local wall time in the fake clock's zone -> set the clock to it
+        public void SetLocal(DateTime local) { Utc = Schedule.ToUtc(local, Z); }
+    }
+
+    public static class T
+    {
+        public static DateTime Utc(long ticks) { return new DateTime(ticks, DateTimeKind.Utc); }
+        public static long Ticks(DateTime utc) { return utc.Ticks; }
+        public static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+        // "4:05", "1:02:03", "0:09"
+        public static string Span(double seconds)
+        {
+            var s = (long)Math.Ceiling(Math.Max(0, seconds - 1e-6));
+            long h = s / 3600, m = (s / 60) % 60, sec = s % 60;
+            return h > 0 ? h + ":" + m.ToString("00") + ":" + sec.ToString("00") : m + ":" + sec.ToString("00");
+        }
+        // the stopwatch: "1:02.34", "1:02:03.45"
+        public static string Watch(double ms)
+        {
+            var total = (long)Math.Floor(Math.Max(0, ms) / 10);   // hundredths
+            long cs = total % 100, s = (total / 100) % 60, m = (total / 6000) % 60, h = total / 360000;
+            return (h > 0 ? h + ":" + m.ToString("00") : m.ToString()) + ":" + s.ToString("00") + "." + cs.ToString("00");
+        }
+        public static string Clock(DateTime local, bool h24) { return local.ToString(h24 ? "HH:mm" : "h:mm tt", Inv); }
+        public static string Minutes(double min) { return min == Math.Floor(min) ? ((int)min).ToString(Inv) : min.ToString("0.#", Inv); }
+    }
+
+    // ---------------------------------------------------------------- what's saved
+    public static class TimerStates { public const string Idle = "idle", Running = "running", Paused = "paused", Done = "done"; }
+
+    [DataContract]
+    public class ClockTimer
+    {
+        [DataMember] public string Id, Label;
+        [DataMember] public double TotalSec;     // what it was set to (+ every added minute)
+        [DataMember] public double LeftSec;      // what's left while paused / not started
+        [DataMember] public long EndTicks;       // UTC, while running
+        [DataMember] public string State = TimerStates.Idle;
+
+        public bool Running { get { return State == TimerStates.Running; } }
+        public double Remaining(DateTime nowUtc)
+        {
+            if (State == TimerStates.Running && EndTicks > 0) return Math.Max(0, (T.Utc(EndTicks) - nowUtc).TotalSeconds);
+            if (State == TimerStates.Done) return 0;
+            return Math.Max(0, LeftSec);
+        }
+        public void Start(DateTime nowUtc)
+        {
+            if (State == TimerStates.Running) return;
+            if (State == TimerStates.Done || LeftSec <= 0) LeftSec = TotalSec;
+            EndTicks = nowUtc.AddSeconds(LeftSec).Ticks; State = TimerStates.Running;
+        }
+        public void Pause(DateTime nowUtc)
+        {
+            if (State != TimerStates.Running) return;
+            LeftSec = Remaining(nowUtc); EndTicks = 0; State = TimerStates.Paused;
+        }
+        public void Resume(DateTime nowUtc) { if (State == TimerStates.Paused || State == TimerStates.Idle) Start(nowUtc); }
+        // +1 minute: running = ends a minute later; paused / idle = a minute more left; done (ringing) = runs again for that minute
+        public void Add(DateTime nowUtc, double seconds)
+        {
+            TotalSec += seconds;
+            if (State == TimerStates.Running) EndTicks = T.Utc(EndTicks).AddSeconds(seconds).Ticks;
+            else if (State == TimerStates.Done) { LeftSec = seconds; EndTicks = nowUtc.AddSeconds(seconds).Ticks; State = TimerStates.Running; }
+            else LeftSec += seconds;
+        }
+        public void Reset() { State = TimerStates.Idle; LeftSec = TotalSec; EndTicks = 0; }
+        public double Progress(DateTime nowUtc) { return TotalSec <= 0 ? 0 : Math.Max(0, Math.Min(1, 1 - Remaining(nowUtc) / TotalSec)); }
+    }
+
+    [DataContract]
+    public class Alarm
+    {
+        [DataMember] public string Id, Label;
+        [DataMember] public int Hour, Minute;
+        [DataMember] public int Days;            // bit 0 = Sunday ... bit 6 = Saturday; 0 = once (the next time that time comes round)
+        [DataMember] public bool On = true;
+        [DataMember] public string Zone;         // a Windows time zone id, null = this PC's
+        [DataMember] public long NextTicks;      // UTC of the next ring (worked out from the zone's rules)
+        [DataMember] public long SnoozeTicks;    // UTC, 0 = not snoozed
+        [DataMember] public string Sound;        // null = the default sound
+        public bool Repeats { get { return Days != 0; } }
+        public static readonly int Weekdays = 0x3E, Weekend = 0x41, Every = 0x7F;
+        public bool On_(DayOfWeek d) { return (Days & (1 << (int)d)) != 0; }
+        public string DaysText
+        {
+            get
+            {
+                if (Days == 0) return "Once"; if (Days == Every) return "Every day"; if (Days == Weekdays) return "Weekdays"; if (Days == Weekend) return "Weekends";
+                var names = new[] { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }; var l = new List<string>();
+                for (int i = 1; i <= 7; i++) { var d = i % 7; if ((Days & (1 << d)) != 0) l.Add(names[d]); }
+                return string.Join(" ", l);
+            }
+        }
+    }
+
+    [DataContract]
+    public class Reminder
+    {
+        [DataMember] public string Id, Text;
+        [DataMember] public long DueTicks, CreatedTicks;
+    }
+
+    [DataContract]
+    public class StopwatchData
+    {
+        [DataMember] public bool Running;
+        [DataMember] public long StartTicks;               // UTC of the last start
+        [DataMember] public double AccumMs;                // time before the last start
+        [DataMember] public List<double> Laps = new List<double>();   // the total time at each lap press
+        public double ElapsedMs(DateTime nowUtc) { return AccumMs + (Running ? Math.Max(0, (nowUtc - T.Utc(StartTicks)).TotalMilliseconds) : 0); }
+        public void Start(DateTime nowUtc) { if (Running) return; StartTicks = nowUtc.Ticks; Running = true; }
+        public void Stop(DateTime nowUtc) { if (!Running) return; AccumMs = ElapsedMs(nowUtc); Running = false; StartTicks = 0; }
+        public bool Lap(DateTime nowUtc) { if (!Running) return false; if (Laps == null) Laps = new List<double>(); Laps.Add(ElapsedMs(nowUtc)); if (Laps.Count > 999) Laps.RemoveAt(0); return true; }
+        public void Reset() { Running = false; StartTicks = 0; AccumMs = 0; if (Laps == null) Laps = new List<double>(); Laps.Clear(); }
+        // lap n's own length (n = 0 is the first)
+        public double LapMs(int n) { if (Laps == null || n < 0 || n >= Laps.Count) return 0; return Laps[n] - (n == 0 ? 0 : Laps[n - 1]); }
+    }
+
+    [DataContract]
+    public class WorldClock
+    {
+        [DataMember] public string Zone, Label;   // Windows time zone id; Label null = the zone's city names
+    }
+
+    [DataContract]
+    public class ClockData
+    {
+        [DataMember] public List<ClockTimer> Timers = new List<ClockTimer>();
+        [DataMember] public List<Alarm> Alarms = new List<Alarm>();
+        [DataMember] public List<Reminder> Reminders = new List<Reminder>();
+        [DataMember] public StopwatchData Stopwatch = new StopwatchData();
+        [DataMember] public List<WorldClock> Clocks = new List<WorldClock>();
+        [DataMember] public int NextId = 1;
+        [DataMember] public long LastTickTicks;   // UTC of the last check (so a restart knows what it missed)
+
+        public void Fix()
+        {
+            if (Timers == null) Timers = new List<ClockTimer>(); if (Alarms == null) Alarms = new List<Alarm>(); if (Reminders == null) Reminders = new List<Reminder>();
+            if (Stopwatch == null) Stopwatch = new StopwatchData(); if (Stopwatch.Laps == null) Stopwatch.Laps = new List<double>(); if (Clocks == null) Clocks = new List<WorldClock>();
+            Timers.RemoveAll(t => t == null || t.TotalSec <= 0); Alarms.RemoveAll(a => a == null); Reminders.RemoveAll(r => r == null || r.DueTicks <= 0); Clocks.RemoveAll(c => c == null || string.IsNullOrEmpty(c.Zone));
+            foreach (var t in Timers) { if (t.State == null) t.State = TimerStates.Idle; if (t.State == TimerStates.Running && t.EndTicks <= 0) t.Reset(); }
+            foreach (var a in Alarms) { a.Hour = Math.Max(0, Math.Min(23, a.Hour)); a.Minute = Math.Max(0, Math.Min(59, a.Minute)); a.Days &= Alarm.Every; }
+            int max = 0;
+            foreach (var id in Timers.Select(x => x.Id).Concat(Alarms.Select(x => x.Id)).Concat(Reminders.Select(x => x.Id)))
+            { int n; if (id != null && id.Length > 1 && int.TryParse(id.Substring(1), out n)) max = Math.Max(max, n); }
+            if (NextId <= max) NextId = max + 1;
+        }
+
+        static DataContractJsonSerializer Ser() { return new DataContractJsonSerializer(typeof(ClockData), new DataContractJsonSerializerSettings { UseSimpleDictionaryFormat = true }); }
+        public static ClockData LoadFrom(string path)
+        {
+            try
+            {
+                if (File.Exists(path))
+                    using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) { var d = (ClockData)Ser().ReadObject(f); if (d != null) { d.Fix(); return d; } }
+            }
+            catch { }
+            var e = new ClockData(); e.Fix(); return e;
+        }
+        static readonly object saveLock = new object();
+        public void SaveTo(string path)
+        {
+            lock (saveLock)
+            {
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(path));
+                    var tmp = path + ".tmp";
+                    using (var f = File.Create(tmp)) Ser().WriteObject(f, this);
+                    if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
+                }
+                catch { }
+            }
+        }
+        public string ToJson() { using (var ms = new MemoryStream()) { Ser().WriteObject(ms, this); return Encoding.UTF8.GetString(ms.ToArray()); } }
+    }
+
+    // ---------------------------------------------------------------- alarm times
+    public static class Schedule
+    {
+        // a wall time in a zone -> UTC. A time that doesn't exist (the hour the clocks skip in spring) rings when the clocks jump
+        // (the first minute after the gap); a time that happens twice (the hour repeated in autumn) rings the first time only.
+        public static DateTime ToUtc(DateTime local, TimeZoneInfo tz)
+        {
+            local = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
+            if (tz.IsInvalidTime(local))
+            {
+                var probe = new DateTime(local.Year, local.Month, local.Day, local.Hour, local.Minute, 0);
+                for (int i = 0; i < 24 * 60 && tz.IsInvalidTime(probe); i++) probe = probe.AddMinutes(1);
+                local = probe;
+            }
+            if (tz.IsAmbiguousTime(local))
+            {
+                var offs = tz.GetAmbiguousTimeOffsets(local);
+                var first = offs.Max();   // the larger offset = the earlier moment (still summer time)
+                return DateTime.SpecifyKind(local - first, DateTimeKind.Utc);
+            }
+            return TimeZoneInfo.ConvertTimeToUtc(local, tz);
+        }
+        public static DateTime ToLocal(DateTime utc, TimeZoneInfo tz) { return TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), tz); }
+
+        // the first ring strictly after afterUtc
+        public static DateTime Next(Alarm a, DateTime afterUtc, TimeZoneInfo tz)
+        {
+            var localNow = ToLocal(afterUtc, tz);
+            for (int i = 0; i <= 8; i++)
+            {
+                var day = localNow.Date.AddDays(i);
+                if (a.Days != 0 && !a.On_(day.DayOfWeek)) continue;
+                var utc = ToUtc(day.AddHours(a.Hour).AddMinutes(a.Minute), tz);
+                if (utc > afterUtc) return utc;
+            }
+            return afterUtc.AddDays(1);   // can't happen (every week has the day), but never "never"
+        }
+        public static TimeZoneInfo Zone(string id, TimeZoneInfo fallback)
+        {
+            if (string.IsNullOrEmpty(id)) return fallback;
+            try { return TimeZoneInfo.FindSystemTimeZoneById(id); } catch { return fallback; }
+        }
+        // "UTC+05:30", "UTC-08:00", "UTC"
+        public static string OffsetText(TimeSpan o)
+        {
+            if (o == TimeSpan.Zero) return "UTC";
+            var sign = o < TimeSpan.Zero ? "-" : "+"; o = o.Duration();
+            return "UTC" + sign + o.Hours.ToString("00") + ":" + o.Minutes.ToString("00");
+        }
+        // how a world clock compares: "+8 h", "-5 h 30 min", "Same time"
+        public static string Diff(TimeSpan d)
+        {
+            if (d == TimeSpan.Zero) return "Same time";
+            var sign = d < TimeSpan.Zero ? "-" : "+"; d = d.Duration();
+            return sign + (int)d.TotalHours + " h" + (d.Minutes != 0 ? " " + d.Minutes + " min" : "");
+        }
+        // a short name for a zone ("Tokyo", "London", "New York")
+        public static string City(TimeZoneInfo tz)
+        {
+            var n = tz.DisplayName ?? tz.Id; var i = n.IndexOf(") ");
+            var cities = i >= 0 ? n.Substring(i + 2) : n;
+            var first = cities.Split(',')[0].Trim();
+            switch (tz.Id)
+            {
+                case "Eastern Standard Time": return "New York"; case "Pacific Standard Time": return "Los Angeles"; case "Central Standard Time": return "Chicago"; case "Mountain Standard Time": return "Denver";
+                case "GMT Standard Time": return "London"; case "Tokyo Standard Time": return "Tokyo"; case "AUS Eastern Standard Time": return "Sydney"; case "India Standard Time": return "New Delhi";
+                case "China Standard Time": return "Beijing"; case "W. Europe Standard Time": return "Berlin"; case "Romance Standard Time": return "Paris"; case "Russian Standard Time": return "Moscow";
+                case "Korea Standard Time": return "Seoul"; case "Singapore Standard Time": return "Singapore"; case "E. South America Standard Time": return "S\u00E3o Paulo"; case "UTC": return "UTC";
+            }
+            return first.Length > 0 ? first : tz.Id;
+        }
+    }
+
+    // ---------------------------------------------------------------- something ringing
+    public static class Kinds { public const string Timer = "timer", Alarm = "alarm", Reminder = "reminder"; }
+    public class Alert
+    {
+        public string Id, Kind, ItemId, Title, Text;   // Title: "Tea" / "Alarm 07:00" / "Reminder"; Text: the reminder's words or a note
+        public DateTime FiredUtc, DueUtc;
+        public bool Missed;                            // came due while the PC slept / Hallow Clock wasn't running
+        public string MissedNote;                      // "Missed at 07:00 while your PC was asleep"
+        public string Icon { get { return Kind == Kinds.Alarm ? "bell" : Kind == Kinds.Reminder ? "note-sticky" : "hourglass-half"; } }
+    }
+
+    // ---------------------------------------------------------------- the engine
+    public class ClockEngine
+    {
+        public readonly IClock Clock;
+        public ClockData D;
+        public readonly ClockSettings S;
+        public readonly List<Alert> Ringing = new List<Alert>();
+        public event Action<Alert> Fired;
+        public event Action Changed;          // something to save / redraw
+        public const double GapSeconds = 90;      // ticks further apart than this = the PC slept (or the clock was changed)
+        public const double MissedSeconds = 60;   // a ring this late counts as missed
+        public const double AutoDismissMinutes = 15;
+        long lastTick; bool first = true, resumed; int alertSeq;
+
+        public ClockEngine(IClock clock, ClockData data, ClockSettings settings) { Clock = clock; D = data ?? new ClockData(); D.Fix(); S = settings ?? new ClockSettings(); }
+        public DateTime Now { get { return Clock.UtcNow; } }
+        public DateTime LocalNow { get { return Schedule.ToLocal(Now, Clock.Zone); } }
+        public TimeZoneInfo ZoneOf(Alarm a) { return Schedule.Zone(a.Zone, Clock.Zone); }
+        void Change() { var h = Changed; if (h != null) try { h(); } catch { } }
+        string NewId(string prefix) { return prefix + (D.NextId++); }
+
+        // Windows says the PC woke up: the next tick treats late rings as "missed while asleep"
+        public void Resumed() { resumed = true; }
+
+        // checks everything that's due; returns what fired this time
+        public List<Alert> Tick()
+        {
+            var now = Now; var fired = new List<Alert>();
+            string why = null;
+            if (first) { first = false; if (D.LastTickTicks > 0 && (now - T.Utc(D.LastTickTicks)).TotalSeconds > GapSeconds) why = "closed"; }
+            else if (lastTick > 0 && (now - T.Utc(lastTick)).TotalSeconds > GapSeconds) why = "asleep";
+            if (resumed) { resumed = false; if (why == null) why = "asleep"; }
+            lastTick = now.Ticks; D.LastTickTicks = now.Ticks;
+            bool changed = false;
+
+            foreach (var t in D.Timers.ToList())
+                if (t.State == TimerStates.Running && t.EndTicks > 0 && T.Utc(t.EndTicks) <= now)
+                {
+                    var due = T.Utc(t.EndTicks); t.State = TimerStates.Done; t.LeftSec = 0; t.EndTicks = 0; changed = true;
+                    fired.Add(Make(Kinds.Timer, t.Id, string.IsNullOrWhiteSpace(t.Label) ? T.Minutes(Math.Round(t.TotalSec / 60.0, 1)) + " min timer" : t.Label, "Time's up", due, now, why));
+                }
+            foreach (var a in D.Alarms.ToList())
+            {
+                var tz = ZoneOf(a);
+                if (a.SnoozeTicks > 0 && T.Utc(a.SnoozeTicks) <= now)
+                {
+                    var due = T.Utc(a.SnoozeTicks); a.SnoozeTicks = 0; changed = true;
+                    fired.Add(Make(Kinds.Alarm, a.Id, AlarmTitle(a), "Snoozed alarm", due, now, why));
+                    continue;
+                }
+                if (!a.On) continue;
+                if (a.NextTicks <= 0) { a.NextTicks = Schedule.Next(a, now, tz).Ticks; changed = true; continue; }
+                if (T.Utc(a.NextTicks) <= now)
+                {
+                    var due = T.Utc(a.NextTicks); changed = true;
+                    if (a.Repeats) a.NextTicks = Schedule.Next(a, now, tz).Ticks; else { a.On = false; a.NextTicks = 0; }
+                    fired.Add(Make(Kinds.Alarm, a.Id, AlarmTitle(a), a.Repeats ? a.DaysText : null, due, now, why));
+                }
+            }
+            foreach (var r in D.Reminders.ToList())
+                if (T.Utc(r.DueTicks) <= now)
+                {
+                    D.Reminders.Remove(r); changed = true;
+                    fired.Add(Make(Kinds.Reminder, r.Id, "Reminder", r.Text, T.Utc(r.DueTicks), now, why));
+                }
+            // nobody answered for a while: it stops ringing by itself
+            lock (Ringing) if (Ringing.RemoveAll(x => (now - x.FiredUtc).TotalMinutes >= AutoDismissMinutes) > 0) changed = true;
+            foreach (var f in fired) { lock (Ringing) Ringing.Add(f); var h = Fired; if (h != null) try { h(f); } catch { } }
+            if (changed || fired.Count > 0) Change();
+            return fired;
+        }
+        Alert Make(string kind, string itemId, string title, string text, DateTime due, DateTime now, string why)
+        {
+            var a = new Alert { Id = "x" + (++alertSeq), Kind = kind, ItemId = itemId, Title = title, Text = text, DueUtc = due, FiredUtc = now };
+            if ((now - due).TotalSeconds > MissedSeconds)
+            {
+                a.Missed = true;
+                var when = Schedule.ToLocal(due, Clock.Zone); var today = Schedule.ToLocal(now, Clock.Zone).Date;
+                var at = T.Clock(when, S.Use24h) + (when.Date == today ? "" : when.Date == today.AddDays(-1) ? " yesterday" : " on " + when.ToString("ddd d MMM", T.Inv));
+                a.MissedNote = "Missed at " + at + (why == "closed" ? " while Hallow Clock wasn't running" : " while your PC was asleep");
+            }
+            return a;
+        }
+        public string AlarmTitle(Alarm a)
+        {
+            var t = new DateTime(2000, 1, 1, a.Hour, a.Minute, 0);
+            return string.IsNullOrWhiteSpace(a.Label) ? "Alarm " + T.Clock(t, S.Use24h) : a.Label;
+        }
+
+        // ---- timers
+        public ClockTimer AddTimer(double seconds, string label, bool start)
+        {
+            if (seconds <= 0 || double.IsNaN(seconds)) throw new ArgumentException("A timer needs some time on it.");
+            seconds = Math.Min(seconds, 100 * 3600);
+            var t = new ClockTimer { Id = NewId("t"), Label = Clean(label, 60), TotalSec = seconds, LeftSec = seconds, State = TimerStates.Idle };
+            if (start) t.Start(Now);
+            D.Timers.Add(t); Change(); return t;
+        }
+        public ClockTimer Timer(string id) { return D.Timers.FirstOrDefault(t => string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase)); }
+        public bool Pause(string id) { var t = Timer(id); if (t == null || !t.Running) return false; t.Pause(Now); Change(); return true; }
+        public bool Resume(string id) { var t = Timer(id); if (t == null) return false; if (t.State == TimerStates.Done) t.Reset(); t.Start(Now); DismissItem(id); Change(); return true; }
+        public bool PlusMinute(string id) { var t = Timer(id); if (t == null) return false; t.Add(Now, 60); DismissItem(id); Change(); return true; }
+        public bool ResetTimer(string id) { var t = Timer(id); if (t == null) return false; t.Reset(); DismissItem(id); Change(); return true; }
+        public bool Cancel(string id)
+        {
+            var n = D.Timers.RemoveAll(t => string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase)) + D.Reminders.RemoveAll(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase))
+                + D.Alarms.RemoveAll(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase));
+            DismissItem(id); if (n > 0) Change(); return n > 0;
+        }
+
+        // ---- alarms
+        public Alarm AddAlarm(int hour, int minute, int days, string label, string zone)
+        {
+            var a = new Alarm { Id = NewId("a"), Hour = Math.Max(0, Math.Min(23, hour)), Minute = Math.Max(0, Math.Min(59, minute)), Days = days & Alarm.Every, Label = Clean(label, 60), Zone = string.IsNullOrEmpty(zone) ? null : zone, On = true };
+            a.NextTicks = Schedule.Next(a, Now, ZoneOf(a)).Ticks;
+            D.Alarms.Add(a); Change(); return a;
+        }
+        public Alarm AlarmById(string id) { return D.Alarms.FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase)); }
+        // after its time, days, zone or on/off changed
+        public void Reschedule(Alarm a)
+        {
+            a.SnoozeTicks = 0;
+            a.NextTicks = a.On ? Schedule.Next(a, Now, ZoneOf(a)).Ticks : 0;
+            Change();
+        }
+        public void SetAlarmOn(Alarm a, bool on) { a.On = on; Reschedule(a); }
+        // the PC's time zone changed: alarms on "this PC's time" follow it (7:00 stays 7:00 where you are now)
+        public void Rezone() { foreach (var a in D.Alarms.Where(x => x.On && string.IsNullOrEmpty(x.Zone))) a.NextTicks = Schedule.Next(a, Now, ZoneOf(a)).Ticks; Change(); }
+        public Alarm NextAlarm() { return D.Alarms.Where(a => a.On && a.NextTicks > 0 || a.SnoozeTicks > 0).OrderBy(a => a.SnoozeTicks > 0 ? a.SnoozeTicks : a.NextTicks).FirstOrDefault(); }
+
+        // ---- reminders
+        public Reminder AddReminder(DateTime dueUtc, string text)
+        {
+            var r = new Reminder { Id = NewId("r"), Text = Clean(text, 200), DueTicks = DateTime.SpecifyKind(dueUtc, DateTimeKind.Utc).Ticks, CreatedTicks = Now.Ticks };
+            if (string.IsNullOrWhiteSpace(r.Text)) r.Text = "Reminder";
+            D.Reminders.Add(r); Change(); return r;
+        }
+        public Reminder AddReminder(string sentence, out string error)
+        {
+            var p = Remind.Parse(sentence, LocalNow);
+            if (!p.Ok) { error = p.Error; return null; }
+            error = null; return AddReminder(Schedule.ToUtc(p.Due, Clock.Zone), p.Text);
+        }
+
+        // ---- the stopwatch
+        public StopwatchData Watch { get { return D.Stopwatch; } }
+        public void WatchStart() { D.Stopwatch.Start(Now); Change(); }
+        public void WatchStop() { D.Stopwatch.Stop(Now); Change(); }
+        public bool WatchLap() { var ok = D.Stopwatch.Lap(Now); if (ok) Change(); return ok; }
+        public void WatchReset() { D.Stopwatch.Reset(); Change(); }
+
+        // ---- ringing: dismiss / snooze
+        public int Dismiss(string alertId)
+        {
+            int n; lock (Ringing) n = Ringing.RemoveAll(x => alertId == null || x.Id == alertId || x.ItemId == alertId);
+            if (n > 0) Change(); return n;
+        }
+        void DismissItem(string itemId) { lock (Ringing) Ringing.RemoveAll(x => string.Equals(x.ItemId, itemId, StringComparison.OrdinalIgnoreCase)); }
+        // rings again in SnoozeMinutes: an alarm keeps its schedule, a timer runs again for that long, a reminder comes back
+        public int Snooze(string alertId)
+        {
+            List<Alert> l; lock (Ringing) { l = Ringing.Where(x => alertId == null || x.Id == alertId || x.ItemId == alertId).ToList(); foreach (var x in l) Ringing.Remove(x); }
+            var until = Now.AddMinutes(S.SnoozeMinutes);
+            foreach (var x in l)
+            {
+                if (x.Kind == Kinds.Alarm) { var a = AlarmById(x.ItemId); if (a != null) a.SnoozeTicks = until.Ticks; }
+                else if (x.Kind == Kinds.Timer) { var t = Timer(x.ItemId); if (t != null) { t.LeftSec = S.SnoozeMinutes * 60.0; t.EndTicks = until.Ticks; t.State = TimerStates.Running; } }
+                else if (x.Kind == Kinds.Reminder) D.Reminders.Add(new Reminder { Id = x.ItemId, Text = x.Text, DueTicks = until.Ticks, CreatedTicks = Now.Ticks });
+            }
+            if (l.Count > 0) Change(); return l.Count;
+        }
+        public List<Alert> RingingNow() { lock (Ringing) return Ringing.ToList(); }
+
+        // ---- world clocks
+        public bool AddClock(string zoneId, string label)
+        {
+            if (D.Clocks.Any(c => c.Zone == zoneId)) return false;
+            try { TimeZoneInfo.FindSystemTimeZoneById(zoneId); } catch { return false; }
+            D.Clocks.Add(new WorldClock { Zone = zoneId, Label = Clean(label, 40) }); Change(); return true;
+        }
+        public void RemoveClock(string zoneId) { if (D.Clocks.RemoveAll(c => c.Zone == zoneId) > 0) Change(); }
+
+        // ---- status.json: counts and states only (never a label or a reminder's words)
+        public Dictionary<string, object> StatusNumbers()
+        {
+            var now = Now; var next = NextAlarm();
+            long nextT = next == null ? 0 : (next.SnoozeTicks > 0 ? next.SnoozeTicks : next.NextTicks);
+            var running = D.Timers.Where(t => t.Running).ToList();
+            return new Dictionary<string, object> {
+                { "timers", D.Timers.Count }, { "timersRunning", running.Count },
+                { "nextTimerSeconds", running.Count == 0 ? (object)null : (int)Math.Ceiling(running.Min(t => t.Remaining(now))) },
+                { "alarms", D.Alarms.Count }, { "alarmsOn", D.Alarms.Count(a => a.On) },
+                { "nextAlarmMinutes", nextT == 0 ? (object)null : (int)Math.Ceiling((T.Utc(nextT) - now).TotalMinutes) },
+                { "reminders", D.Reminders.Count }, { "ringing", RingingNow().Count },
+                { "stopwatchRunning", D.Stopwatch.Running }, { "laps", D.Stopwatch.Laps.Count }, { "worldClocks", D.Clocks.Count },
+            };
+        }
+
+        public static string Clean(string s, int max)
+        {
+            if (s == null) return null;
+            var t = new string(s.Where(ch => !char.IsControl(ch)).ToArray()).Trim();
+            if (t.Length > max) t = t.Substring(0, max).TrimEnd();
+            return t.Length == 0 ? null : t;
+        }
+    }
+}
