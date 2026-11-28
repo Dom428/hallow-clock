@@ -1,5 +1,8 @@
-Hallow Clock 1.0
+Hallow Clock 1.1
 ================
+
+What's new in 1.1: a cleaner, calmer look matching Hallow Hub - text tabs along the top, borderless cards, quiet buttons, a
+slim status bar.
 
 Timers, alarms, a stopwatch and quick reminders that work around your games.
 

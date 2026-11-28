@@ -436,7 +436,7 @@ namespace HallowClock.Tests
             var rec = new RecordingNotifier();
             var c = new Controller(false, clock, rec, new ClockData());
             Func<string, string> C = c.Command;
-            Ok(Regex.IsMatch(C("ping"), "^ok \\{\"app\":\"Clock\",\"version\":\"1\\.0\""), "pipe: ping");
+            Ok(Regex.IsMatch(C("ping"), "^ok \\{\"app\":\"Clock\",\"version\":\"" + Regex.Escape(Program.Version) + "\""), "pipe: ping");
             var tr = C("timer 10 Pizza oven"); Ok(Regex.IsMatch(tr, "^ok \\{\"id\":\"t\\d+\",\"seconds\":600\\}$"), "pipe: timer 10 Pizza oven -> " + tr);
             var tid = Regex.Match(tr, "\"(t\\d+)\"").Groups[1].Value;
             Ok(c.E.Timer(tid).Label == "Pizza oven" && c.E.Timer(tid).Running, "pipe: the timer runs with its label");

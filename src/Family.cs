@@ -1,7 +1,7 @@
 // Hallow Clock - the Hallow family link (v1): a named pipe other Hallow apps talk to ("HallowFamily.Clock.<user>"),
 // "HallowClock.exe --cmd <line>" for scripts, and status.json for apps that only read. Only this Windows user can open the pipe,
 // never over the network. status.json has counts only - never a timer label, alarm label or reminder text.
-//   ping                                -> ok {"app":"Clock","version":"1.0","look":"dark"}
+//   ping                                -> ok {"app":"Clock","version":"1.1","look":"dark"}
 //   status                              -> ok <the same JSON as status.json: counts and states only>
 //   open [timers|alarms|stopwatch|reminders|clocks|settings]  -> ok
 //   timer <minutes> [label]             -> ok {"id":"t3","seconds":600}       starts a new timer (minutes may be 2.5)

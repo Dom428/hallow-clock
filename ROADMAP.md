@@ -1,6 +1,9 @@
 # Hallow Clock - roadmap
 
-## 1.0 (this)
+## 1.1 (this)
+- A cleaner, calmer look matching Hallow Hub: text tabs, borderless cards, quiet buttons, a slim status bar.
+
+## 1.0
 - Timers (named, presets, pause / resume / +1 min), alarms (once / weekdays, time zones, snooze), stopwatch with laps,
   sentence reminders, world clocks, optional click-through mini overlay.
 - Game-aware alerts: card on another monitor, or a quiet top-corner banner; optional one short sound; never focus, never minimise.

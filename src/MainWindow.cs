@@ -55,34 +55,49 @@ namespace HallowClock
 
         FrameworkElement Build()
         {
-            var g = new Grid();
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(196) }); g.ColumnDefinitions.Add(new ColumnDefinition());
-            var left = new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(0, 0, 1, 0) };
-            nav = new StackPanel { Margin = new Thickness(14, 18, 14, 14) };
-            var title = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 0, 2) };
-            title.Children.Add(new TextBlock { Text = "HALLOW", FontSize = 19, FontWeight = FontWeights.Bold, Foreground = Accent.Brush });
-            title.Children.Add(new TextBlock { Text = " Clock", FontSize = 19, FontWeight = FontWeights.SemiBold });
-            nav.Children.Add(title);
-            nav.Children.Add(new TextBlock { Text = "v" + Program.Version, FontSize = 11.5, Foreground = Ui.Res("Muted"), Margin = new Thickness(5, 0, 0, 18) });
+            // v1.1: the top bar - the name, text tabs (accent underline on the open page), the time now and the settings gear;
+            // a slim status bar with the date and the version at the bottom
+            var root = new DockPanel { LastChildFill = true };
+            var g = new Grid { Height = 52 };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var title = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(22, 0, 16, 0), VerticalAlignment = VerticalAlignment.Center };
+            title.Children.Add(new TextBlock { Text = "HALLOW", FontSize = 15, FontWeight = FontWeights.Bold, Foreground = Accent.Brush });
+            title.Children.Add(new TextBlock { Text = " Clock", FontSize = 15, FontWeight = FontWeights.SemiBold });
+            g.Children.Add(title);
+            nav = new StackPanel { Orientation = Orientation.Horizontal, ClipToBounds = true };
             for (int i = 0; i < Controller.PageIds.Length; i++)
             {
                 var id = Controller.PageIds[i];
-                var b = new ToggleButton { Content = PageNames[i], Style = Ui.St("Chip"), HorizontalContentAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 6), Padding = new Thickness(12, 8, 12, 8), Tag = id };
+                if (id == "settings") continue;   // behind the gear
+                var b = new ToggleButton { Content = PageNames[i], Style = Ui.St("Tab"), Tag = id };
                 b.Click += (s, e) => Go(id);
+                System.Windows.Automation.AutomationProperties.SetName(b, PageNames[i]);
                 nav.Children.Add(b);
             }
-            var clock = new TextBlock { FontSize = 26, FontWeight = FontWeights.SemiBold, Margin = new Thickness(4, 22, 0, 0) };
-            var date = new TextBlock { FontSize = 11.5, Foreground = Ui.Res("Muted"), Margin = new Thickness(5, 0, 0, 0) };
-            nav.Children.Add(clock); nav.Children.Add(date);
+            Grid.SetColumn(nav, 1); g.Children.Add(nav);
+            var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0) };
+            var clock = new TextBlock { FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+            right.Children.Add(clock);
+            gear = new ToggleButton { Content = "Settings", Tag = "icon", Style = Ui.St("Ghost"), Padding = new Thickness(9, 8, 9, 8), ToolTip = "Settings", VerticalAlignment = VerticalAlignment.Center };
+            gear.Click += (s, e) => Go("settings");
+            System.Windows.Automation.AutomationProperties.SetName(gear, "Settings");
+            right.Children.Add(gear);
+            Grid.SetColumn(right, 2); g.Children.Add(right);
+            var top = new Border { Background = Ui.Res("Bg"), Child = g }; DockPanel.SetDock(top, Dock.Top); root.Children.Add(top);
+            var foot = new DockPanel { Margin = new Thickness(22, 0, 22, 0) };
+            var ver = new TextBlock { Text = "v" + Program.Version, FontSize = 11, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(ver, Dock.Right); foot.Children.Add(ver);
+            var date = new TextBlock { FontSize = 11, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center }; foot.Children.Add(date);
+            var bar = new Border { Background = Ui.Res("Panel"), Height = 28, Child = foot }; DockPanel.SetDock(bar, Dock.Bottom); root.Children.Add(bar);
             Action upd = () => { var l = E.LocalNow; clock.Text = l.ToString(S.Use24h ? "HH:mm:ss" : "h:mm:ss tt", Inv); date.Text = l.ToString("dddd d MMMM", Inv); };
             upd(); navClock = upd;
-            left.Child = nav; g.Children.Add(left);
             body = new ContentControl();
             scroll = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-            Grid.SetColumn(scroll, 1); g.Children.Add(scroll);
-            return g;
+            root.Children.Add(scroll);
+            return root;
         }
-        Action navClock;
+        Action navClock; ToggleButton gear;
 
         public void Refresh()
         {
@@ -92,7 +107,7 @@ namespace HallowClock
                 string now; lock (c.Gate) now = Shape();
                 if (now == shape || Page == "settings") { lock (c.Gate) foreach (var a in live) try { a(); } catch { } return; }
             }
-            foreach (var b in nav.Children.OfType<ToggleButton>()) b.IsChecked = (string)b.Tag == Page;
+            foreach (var b in nav.Children.OfType<ToggleButton>()) b.IsChecked = (string)b.Tag == Page; if (gear != null) gear.IsChecked = Page == "settings";
             live.Clear(); if (navClock != null) live.Add(navClock);
             var sp = new StackPanel { Margin = new Thickness(26, 20, 26, 26) };
             lock (c.Gate)
@@ -124,7 +139,7 @@ namespace HallowClock
         }
         static Border Note(string text, string icon, bool warn)
         {
-            var b = new Border { Background = Pal.B("#1A1522"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 9, 12, 9), Margin = new Thickness(0, 8, 0, 0) };
+            var b = new Border { Background = Pal.B("#1A1522"), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 9, 12, 9), Margin = new Thickness(0, 8, 0, 0) };
             var d = new DockPanel();
             var ic = Icons.Make(icon, 13, warn ? Pal.B("#FFB060") : Accent.Brush); ic.Margin = new Thickness(0, 1, 10, 0); ic.VerticalAlignment = VerticalAlignment.Top; DockPanel.SetDock(ic, Dock.Left); d.Children.Add(ic);
             d.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 11.5, Foreground = warn ? Pal.B("#FFB060") : Ui.Res("Muted") });
@@ -136,7 +151,7 @@ namespace HallowClock
         }
         static Button Btn(string label, string tip, Action click, bool accent)
         {
-            var b = Ui.Btn(label, tip, click); if (accent) b.Style = Ui.St("Accent");
+            var b = accent ? Ui.Btn(label, tip, click) : Ui.Ghost(label, tip, click); if (accent) b.Style = Ui.St("Accent");   // v1.1: secondary actions are quiet ghost buttons
             b.Margin = new Thickness(0, 0, 8, 0); b.VerticalAlignment = VerticalAlignment.Center; return b;
         }
         static FrameworkElement Labeled(string label, UIElement child)
@@ -183,7 +198,7 @@ namespace HallowClock
             foreach (var a in ring)
             {
                 var id = a.Id;
-                var b = new Border { Background = Ui.Res("Panel"), BorderBrush = Accent.Brush, BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(12), Padding = new Thickness(16, 12, 16, 12), Margin = new Thickness(0, 0, 0, 12) };
+                var b = new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 12, 16, 12), Margin = new Thickness(0, 0, 0, 12) };
                 var d = new DockPanel();
                 var ic = Icons.Make(a.Icon, 24, Accent.Brush); ic.Margin = new Thickness(0, 0, 14, 0); DockPanel.SetDock(ic, Dock.Left); d.Children.Add(ic);
                 var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -210,7 +225,7 @@ namespace HallowClock
             {
                 var m = p;
                 var b = Btn(m + " min", "Start a " + m + " minute timer now", () => { var lbl = newTimerLabel; lock (c.Gate) E.AddTimer(m * 60, lbl, true); newTimerLabel = ""; Say(null); }, false);
-                b.Margin = new Thickness(0, 0, 8, 6); b.Padding = new Thickness(16, 7, 16, 7); presets.Children.Add(b);
+                b.Style = Ui.St("Btn"); b.Margin = new Thickness(0, 0, 8, 6); b.Padding = new Thickness(16, 7, 16, 7); presets.Children.Add(b);
             }
             card.Children.Add(presets);
             var row = new WrapPanel();
@@ -238,8 +253,8 @@ namespace HallowClock
             var d = new DockPanel();
             var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             if (t.Running) btns.Children.Add(Btn("Pause", "Pause this timer", () => { lock (c.Gate) E.Pause(id); Refresh(); }, false));
-            else if (t.State == TimerStates.Done) btns.Children.Add(Btn("Restart", "Run it again from the start", () => { lock (c.Gate) E.Resume(id); c.Dismiss(id); Refresh(); }, true));
-            else btns.Children.Add(Btn(t.State == TimerStates.Paused ? "Resume" : "Start", null, () => { lock (c.Gate) E.Resume(id); Refresh(); }, true));
+            else if (t.State == TimerStates.Done) btns.Children.Add(Btn("Restart", "Run it again from the start", () => { lock (c.Gate) E.Resume(id); c.Dismiss(id); Refresh(); }, false));
+            else btns.Children.Add(Btn(t.State == TimerStates.Paused ? "Resume" : "Start", null, () => { lock (c.Gate) E.Resume(id); Refresh(); }, false));   // v1.1: the form's Start is the one accent
             btns.Children.Add(Btn("+1 min", "One more minute", () => { lock (c.Gate) E.PlusMinute(id); c.Dismiss(id); Refresh(); }, false));
             btns.Children.Add(Btn("Reset", "Back to the start (stopped)", () => { lock (c.Gate) E.ResetTimer(id); c.Dismiss(id); Refresh(); }, false));
             var x = Ui.IconBtn("x", "Remove this timer", () => { lock (c.Gate) E.Cancel(id); c.Dismiss(id); Refresh(); }); btns.Children.Add(x);
@@ -285,7 +300,7 @@ namespace HallowClock
             for (int i = 1; i <= 7; i++)
             {
                 var dIdx = i % 7;
-                var chip = new ToggleButton { Content = DayShort[dIdx], Style = Ui.St("Chip"), IsChecked = (alarmDays & (1 << dIdx)) != 0, Margin = new Thickness(0, 0, 6, 0), Padding = new Thickness(11, 5, 11, 5) };
+                var chip = new ToggleButton { Content = DayShort[dIdx], Style = Ui.St("Pill"), IsChecked = (alarmDays & (1 << dIdx)) != 0, Margin = new Thickness(0, 0, 6, 0), Padding = new Thickness(11, 5, 11, 5) };
                 chip.Click += (s, e) => { if (chip.IsChecked == true) alarmDays |= 1 << dIdx; else alarmDays &= ~(1 << dIdx); };
                 days.Children.Add(chip);
             }
@@ -450,7 +465,7 @@ namespace HallowClock
             {
                 var tz = Schedule.Zone(w.Zone, null); if (tz == null) continue;
                 var zid = w.Zone;
-                var cd = new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(16, 12, 10, 14), Margin = new Thickness(0, 0, 12, 12), Width = 232 };
+                var cd = new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 12, 10, 14), Margin = new Thickness(0, 0, 12, 12), Width = 232 };
                 var st = new StackPanel();
                 var hd = new DockPanel();
                 var x = Ui.IconBtn("x", "Remove", () => { lock (c.Gate) E.RemoveClock(zid); Refresh(); }); x.Padding = new Thickness(6, 4, 6, 4); DockPanel.SetDock(x, Dock.Right); hd.Children.Add(x);

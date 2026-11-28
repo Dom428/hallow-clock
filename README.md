@@ -2,6 +2,10 @@
 
 Timers, alarms, a stopwatch and quick reminders that **work around your games**. A Hallow family app for Windows 10 / 11.
 
+**What's new in 1.1:** a cleaner, calmer look matching Hallow Hub - text tabs along the top instead of the sidebar (the time now
+and Settings behind the gear on the right), borderless cards, quiet ghost buttons with one accent action per page, quiet day pills
+and a slim status bar. Same features, settings, pipe commands and status.json.
+
 - **Timers**: as many as you like, each with a name. Presets (5 / 10 / 15 / 30 min, editable), or type a length: `25`, `1:30`,
   `1h30`, `90s`. Pause, resume, +1 min, reset. They keep running with the window closed and through a restart.
 - **Alarms**: once, or on the weekdays you pick, with a name. Optionally on another time zone's clock ("Mon 08:00 Tokyo time").
