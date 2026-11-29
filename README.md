@@ -2,6 +2,8 @@
 
 Timers, alarms, a stopwatch and quick reminders that **work around your games**. A Hallow family app for Windows 10 / 11.
 
+**What's new in 1.2.2:** Update prompts show the full version number (e.g. v1.4.1).
+
 **What's new in 1.2.1:** Cleaner wording: Hallow's own names on everyday screens; what powers it is under Settings > About.
 
 **What's new in 1.2:**

@@ -1,5 +1,7 @@
-Hallow Clock 1.2.1
+Hallow Clock 1.2.2
 ==================
+
+What's new in 1.2.2: update prompts show the full version number (e.g. v1.4.1).
 
 What's new in 1.2.1: cleaner wording - Hallow's own names on everyday screens; what powers it is under Settings > About.
 

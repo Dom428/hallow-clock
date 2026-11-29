@@ -26,14 +26,14 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyProduct("Hallow Clock")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("Timers, alarms, stopwatch and quick reminders that work around your games")]
-[assembly: AssemblyVersion("1.2.1.0")]
-[assembly: AssemblyFileVersion("1.2.1.0")]
+[assembly: AssemblyVersion("1.2.2.0")]
+[assembly: AssemblyFileVersion("1.2.2.0")]
 
 namespace HallowClock
 {
     public static class Program
     {
-        public const string Version = "1.2.1";
+        public const string Version = "1.2.2";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -571,7 +571,7 @@ namespace HallowClock
                     S.LastUpdateCheck = DateTime.Now.ToString("s", CultureInfo.InvariantCulture); S.Save();
                     if (r == null) { if (manual) UpdateText = "Couldn't reach the update server - try again later."; }
                     else if (!Updater.IsNewer(r)) { if (manual) UpdateText = "You have the newest version (v" + Program.Version + ")."; }
-                    else { pending = r; UpdateText = "Hallow Clock v" + r.Version.ToString(2) + " is available."; if (!manual) Balloon("Hallow Clock", UpdateText + " Open Settings to update."); }
+                    else { pending = r; UpdateText = "Hallow Clock v" + Updater.Ver(r.Version) + " is available."; if (!manual) Balloon("Hallow Clock", UpdateText + " Open Settings to update."); }
                     if (Main != null) Main.Refresh();
                 });
             }) { IsBackground = true }.Start();
@@ -580,7 +580,7 @@ namespace HallowClock
         public void InstallUpdate(Window owner)
         {
             if (pending == null) return;
-            if (MessageBox.Show(owner, "Install Hallow Clock v" + pending.Version.ToString(2) + " now?\n\nIt downloads from Hallow's release page, checks the file, and reopens by itself. Your timers, alarms and settings are kept.", "Update Hallow Clock", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            if (MessageBox.Show(owner, "Install Hallow Clock v" + Updater.Ver(pending.Version) + " now?\n\nIt downloads from Hallow's release page, checks the file, and reopens by itself. Your timers, alarms and settings are kept.", "Update Hallow Clock", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
             var r = pending; UpdateText = "Updating..."; SaveNow();
             new Thread(() => { var err = Updater.Install(r); Ui(() => { UpdateText = err ?? "Installing - Hallow Clock reopens by itself."; if (Main != null) Main.Refresh(); }); }) { IsBackground = true }.Start();
         }

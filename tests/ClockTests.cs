@@ -63,6 +63,7 @@ namespace HallowClock.Tests
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }
             Family.Stopping = true;
             Cleanup();
+            Ok(Updater.Ver(new Version(1, 4)) == "1.4" && Updater.Ver(new Version(1, 4, 1)) == "1.4.1" && Updater.Ver(new Version(1, 4, 0)) == "1.4", "1.2.2: update prompts show the full version number (1.4 -> 1.4, 1.4.1 -> 1.4.1, 1.4.0 -> 1.4)");
             Console.WriteLine(pass + " passed, " + fail + " failed");
             return fail == 0 ? 0 : 1;
         }
@@ -726,7 +727,7 @@ namespace HallowClock.Tests
             Ok(st.Contains("\"nextTimerEndsUnixMs\":null") && st.Contains("\"timersPaused\":1") && st.Contains("\"nextTimerSeconds\":null"), "status: a paused timer isn't counted down (Overlay hides the line)");
             c.E.Resume(tid); clock.Utc = T.Utc(c.E.Timer(tid).EndTicks); lock (c.Gate) c.E.Tick(); st = c.StatusJson();
             Ok(st.Contains("\"ringingTimers\":1") && st.Contains("\"ringing\":2"), "status: a ringing timer is counted apart from the reminder ringing with it (Overlay can say \"time's up\")");
-            Ok(Regex.IsMatch(C("ping"), "\"version\":\"1.2.1\""), "pipe: ping says 1.2.1");
+            Ok(Regex.IsMatch(C("ping"), "\"version\":\"" + Regex.Escape(Program.Version) + "\""), "pipe: ping says " + Program.Version);
             Ok(MainWindow.PoweredBy.Any(l => l.Contains("GitHub releases")) && MainWindow.PoweredBy.Any(l => l.Contains("Font Awesome Free") && l.Contains("FontAwesome-LICENSE.txt")), "about: what powers Hallow Clock credits the update source and the icons");   // 1.2.1
         }
 
