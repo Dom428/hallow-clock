@@ -1,5 +1,7 @@
-Hallow Clock 1.2
-================
+Hallow Clock 1.2.1
+==================
+
+What's new in 1.2.1: cleaner wording - Hallow's own names on everyday screens; what powers it is under Settings > About.
 
 What's new in 1.2: edit in place - rename a timer, change an alarm's time, days, name, zone and sound without deleting it, edit a
 reminder's words or time. A sound for each alarm with a Preview button, optional gentle wake (quiet to full volume over 30 s),

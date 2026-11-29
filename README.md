@@ -2,6 +2,8 @@
 
 Timers, alarms, a stopwatch and quick reminders that **work around your games**. A Hallow family app for Windows 10 / 11.
 
+**What's new in 1.2.1:** Cleaner wording: Hallow's own names on everyday screens; what powers it is under Settings > About.
+
 **What's new in 1.2:**
 - **Edit in place**: rename a timer (it keeps counting); change an alarm's time, days, name, time zone, sound and gentle wake
   without deleting it (same alarm, same place - the change takes effect for the next ring); change a reminder's words and / or

@@ -1,6 +1,9 @@
 # Hallow Clock - roadmap
 
-## 1.2 (this)
+## 1.2.1 (this)
+- Cleaner wording: Hallow's own names on everyday screens; what powers it is under Settings > About.
+
+## 1.2
 - **Edit in place**: rename a timer; change an alarm's time, days, name, zone, sound and gentle wake without deleting it; edit a
   reminder's words / time. Takes effect for the next ring, survives a restart.
 - **Per-alarm sound picker** in the window with a Preview button.

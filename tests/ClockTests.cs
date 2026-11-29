@@ -726,7 +726,8 @@ namespace HallowClock.Tests
             Ok(st.Contains("\"nextTimerEndsUnixMs\":null") && st.Contains("\"timersPaused\":1") && st.Contains("\"nextTimerSeconds\":null"), "status: a paused timer isn't counted down (Overlay hides the line)");
             c.E.Resume(tid); clock.Utc = T.Utc(c.E.Timer(tid).EndTicks); lock (c.Gate) c.E.Tick(); st = c.StatusJson();
             Ok(st.Contains("\"ringingTimers\":1") && st.Contains("\"ringing\":2"), "status: a ringing timer is counted apart from the reminder ringing with it (Overlay can say \"time's up\")");
-            Ok(Regex.IsMatch(C("ping"), "\"version\":\"1.2\""), "pipe: ping says 1.2");
+            Ok(Regex.IsMatch(C("ping"), "\"version\":\"1.2.1\""), "pipe: ping says 1.2.1");
+            Ok(MainWindow.PoweredBy.Any(l => l.Contains("GitHub releases")) && MainWindow.PoweredBy.Any(l => l.Contains("Font Awesome Free") && l.Contains("FontAwesome-LICENSE.txt")), "about: what powers Hallow Clock credits the update source and the icons");   // 1.2.1
         }
 
         // ---------------- 1.2: the editors draw in dark and light, full width and narrow

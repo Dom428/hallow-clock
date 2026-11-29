@@ -606,7 +606,7 @@ namespace HallowClock
         // ---------------- World clocks
         void ClocksPage(StackPanel sp)
         {
-            H1("World clocks", "Windows' own time zone list - no internet needed. Summer time is followed automatically.", sp);
+            H1("World clocks", "Built-in time zones - no internet needed. Summer time is followed automatically.", sp);
             var here = new StackPanel();
             here.Children.Add(Ui.Label("HERE  ·  " + Schedule.City(E.Clock.Zone).ToUpperInvariant()));
             var big = new TextBlock { FontSize = 40, FontWeight = FontWeights.SemiBold };
@@ -755,8 +755,20 @@ namespace HallowClock
             ub.Children.Add(Btn("Crash reports", "Open the crash reports folder", () => c.OpenFolder(Crash.Dir), false));
             ab.Children.Add(ub);
             if (!string.IsNullOrEmpty(c.UpdateText)) ab.Children.Add(Ui.Small(c.UpdateText));
+            // 1.2.1: the one place that names everything Hallow Clock is built on (everyday screens use Hallow's own words)
+            var pw = Ui.Label("What powers Hallow Clock"); pw.Margin = new Thickness(0, 16, 0, 4); ab.Children.Add(pw);
+            foreach (var line in PoweredBy) ab.Children.Add(Ui.Small("•  " + line));
+            ab.Children.Add(new TextBlock { Text = "Hallow Clock goes online only to check for updates.", FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Foreground = Ui.Res("Muted"), Margin = new Thickness(0, 8, 0, 0) });
             sp.Children.Add(Ui.Card(ab));
         }
+        public static readonly string[] PoweredBy = {
+            "Updates: GitHub releases (Dom428/hallow-clock); each download is checked against its published SHA-256 before it installs.",
+            "Sounds: made on this PC (or your own .wav) and played through Windows' built-in sound player.",
+            "Time zones and summer time: Windows' own time zone list - no internet needed.",
+            "Notifications: Windows notifications (toasts) when you pick them; otherwise Hallow Clock's own card.",
+            "Game detection: your game library folders (Steam, Xbox, Epic, Riot, EA, Ubisoft) and Windows' full-screen check.",
+            "Built with .NET Framework 4.8 and WPF, which come with Windows.",
+            "Icons: Font Awesome Free 7.3.1 by Fonticons, Inc. - CC BY 4.0 (licence in FontAwesome-LICENSE.txt)." };
         void PickWav()
         {
             if (Snap.On || Paths.TestMode) return;
