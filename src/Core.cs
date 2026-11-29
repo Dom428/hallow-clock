@@ -111,19 +111,33 @@ namespace HallowClock
         [DataMember] public long NextTicks;      // UTC of the next ring (worked out from the zone's rules)
         [DataMember] public long SnoozeTicks;    // UTC, 0 = not snoozed
         [DataMember] public string Sound;        // null = the default sound
-        public bool Repeats { get { return Days != 0; } }
+        // 1.2 (all off / empty in older files, which load as before)
+        [DataMember] public int EveryDays;       // 2..365 = every N days counted from From (Days is then ignored); 0 = by Days
+        [DataMember] public string From;         // "yyyy-MM-dd" on the alarm's clock: the first day of an every-N-days alarm
+        [DataMember] public long SkipTicks;      // UTC of the one ring that's skipped (0 = none); clears itself once that time has gone
+        [DataMember] public bool Ramp;           // gentle wake: outside games the sound starts quiet and builds up over Tones.RampSeconds
+        public const int MaxEveryDays = 365;
+        public bool Repeats { get { return Days != 0 || EveryDays >= 2; } }
         public static readonly int Weekdays = 0x3E, Weekend = 0x41, Every = 0x7F;
         public bool On_(DayOfWeek d) { return (Days & (1 << (int)d)) != 0; }
         public string DaysText
         {
             get
             {
+                if (EveryDays >= 2) return "Every " + EveryDays + " days";
                 if (Days == 0) return "Once"; if (Days == Every) return "Every day"; if (Days == Weekdays) return "Weekdays"; if (Days == Weekend) return "Weekends";
                 var names = new[] { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }; var l = new List<string>();
                 for (int i = 1; i <= 7; i++) { var d = i % 7; if ((Days & (1 << d)) != 0) l.Add(names[d]); }
                 return string.Join(" ", l);
             }
         }
+    }
+
+    // what the alarm forms (new and edit) hand in
+    public class AlarmSpec
+    {
+        public int Hour, Minute, Days, EveryDays; public string Label, Zone, Sound; public bool Ramp;
+        public static AlarmSpec Of(Alarm a) { return new AlarmSpec { Hour = a.Hour, Minute = a.Minute, Days = a.Days, EveryDays = a.EveryDays, Label = a.Label, Zone = a.Zone, Sound = a.Sound, Ramp = a.Ramp }; }
     }
 
     [DataContract]
@@ -172,7 +186,12 @@ namespace HallowClock
             if (Stopwatch == null) Stopwatch = new StopwatchData(); if (Stopwatch.Laps == null) Stopwatch.Laps = new List<double>(); if (Clocks == null) Clocks = new List<WorldClock>();
             Timers.RemoveAll(t => t == null || t.TotalSec <= 0); Alarms.RemoveAll(a => a == null); Reminders.RemoveAll(r => r == null || r.DueTicks <= 0); Clocks.RemoveAll(c => c == null || string.IsNullOrEmpty(c.Zone));
             foreach (var t in Timers) { if (t.State == null) t.State = TimerStates.Idle; if (t.State == TimerStates.Running && t.EndTicks <= 0) t.Reset(); }
-            foreach (var a in Alarms) { a.Hour = Math.Max(0, Math.Min(23, a.Hour)); a.Minute = Math.Max(0, Math.Min(59, a.Minute)); a.Days &= Alarm.Every; }
+            foreach (var a in Alarms)
+            {
+                a.Hour = Math.Max(0, Math.Min(23, a.Hour)); a.Minute = Math.Max(0, Math.Min(59, a.Minute)); a.Days &= Alarm.Every;
+                a.EveryDays = a.EveryDays < 2 ? 0 : Math.Min(Alarm.MaxEveryDays, a.EveryDays); if (a.EveryDays == 0) a.From = null;
+                if (a.Sound != null && !Tones.Valid(a.Sound)) a.Sound = null;
+            }
             int max = 0;
             foreach (var id in Timers.Select(x => x.Id).Concat(Alarms.Select(x => x.Id)).Concat(Reminders.Select(x => x.Id)))
             { int n; if (id != null && id.Length > 1 && int.TryParse(id.Substring(1), out n)) max = Math.Max(max, n); }
@@ -236,6 +255,20 @@ namespace HallowClock
         public static DateTime Next(Alarm a, DateTime afterUtc, TimeZoneInfo tz)
         {
             var localNow = ToLocal(afterUtc, tz);
+            if (a.EveryDays >= 2)
+            {
+                // 1.2: every N days - the days N apart from From (on the alarm's own clock, so a DST change doesn't shift it)
+                var anchor = FromDate(a.From, localNow.Date);
+                var start = anchor > localNow.Date ? anchor : localNow.Date;
+                for (int i = 0; i <= a.EveryDays + 1; i++)
+                {
+                    var day = start.AddDays(i);
+                    if ((day - anchor).Days % a.EveryDays != 0) continue;
+                    var utc = ToUtc(day.AddHours(a.Hour).AddMinutes(a.Minute), tz);
+                    if (utc > afterUtc) return utc;
+                }
+                return afterUtc.AddDays(1);
+            }
             for (int i = 0; i <= 8; i++)
             {
                 var day = localNow.Date.AddDays(i);
@@ -244,6 +277,10 @@ namespace HallowClock
                 if (utc > afterUtc) return utc;
             }
             return afterUtc.AddDays(1);   // can't happen (every week has the day), but never "never"
+        }
+        public static DateTime FromDate(string s, DateTime fallback)
+        {
+            DateTime d; return DateTime.TryParseExact(s ?? "", "yyyy-MM-dd", T.Inv, DateTimeStyles.None, out d) ? d.Date : fallback.Date;
         }
         public static TimeZoneInfo Zone(string id, TimeZoneInfo fallback)
         {
@@ -336,6 +373,7 @@ namespace HallowClock
             foreach (var a in D.Alarms.ToList())
             {
                 var tz = ZoneOf(a);
+                if (a.SkipTicks > 0 && T.Utc(a.SkipTicks) <= now) { a.SkipTicks = 0; changed = true; }   // the skipped ring's time has gone
                 if (a.SnoozeTicks > 0 && T.Utc(a.SnoozeTicks) <= now)
                 {
                     var due = T.Utc(a.SnoozeTicks); a.SnoozeTicks = 0; changed = true;
@@ -393,7 +431,27 @@ namespace HallowClock
         public ClockTimer Timer(string id) { return D.Timers.FirstOrDefault(t => string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase)); }
         public bool Pause(string id) { var t = Timer(id); if (t == null || !t.Running) return false; t.Pause(Now); Change(); return true; }
         public bool Resume(string id) { var t = Timer(id); if (t == null) return false; if (t.State == TimerStates.Done) t.Reset(); t.Start(Now); DismissItem(id); Change(); return true; }
-        public bool PlusMinute(string id) { var t = Timer(id); if (t == null) return false; t.Add(Now, 60); DismissItem(id); Change(); return true; }
+        public bool PlusMinute(string id) { return PlusMinutes(id, 1); }
+        public bool PlusMinutes(string id, double minutes)
+        {
+            var t = Timer(id); if (t == null || minutes <= 0 || double.IsNaN(minutes)) return false;
+            t.Add(Now, Math.Min(minutes, 6000) * 60); DismissItem(id); Change(); return true;
+        }
+        // 1.2: a new name in place (blank = no name: it's called by its length); the countdown isn't touched
+        public bool RenameTimer(string id, string label) { var t = Timer(id); if (t == null) return false; t.Label = Clean(label, 60); Change(); return true; }
+        // 1.2 quick "+5 / +10 / +15": more time on the timer that's ringing (or the running one that ends next); with none, a new timer
+        public ClockTimer QuickTarget()
+        {
+            var now = Now; var ring = RingingNow().Where(x => x.Kind == Kinds.Timer).Select(x => Timer(x.ItemId)).FirstOrDefault(x => x != null);
+            return ring ?? D.Timers.Where(x => x.Running).OrderBy(x => x.Remaining(now)).FirstOrDefault();
+        }
+        public ClockTimer Quick(double minutes, out bool extended)
+        {
+            if (minutes <= 0 || double.IsNaN(minutes)) throw new ArgumentException("A quick timer needs some minutes.");
+            var t = QuickTarget(); extended = t != null;
+            if (t != null) { PlusMinutes(t.Id, minutes); return t; }
+            return AddTimer(minutes * 60, null, true);
+        }
         public bool ResetTimer(string id) { var t = Timer(id); if (t == null) return false; t.Reset(); DismissItem(id); Change(); return true; }
         public bool Cancel(string id)
         {
@@ -405,21 +463,82 @@ namespace HallowClock
         // ---- alarms
         public Alarm AddAlarm(int hour, int minute, int days, string label, string zone)
         {
-            var a = new Alarm { Id = NewId("a"), Hour = Math.Max(0, Math.Min(23, hour)), Minute = Math.Max(0, Math.Min(59, minute)), Days = days & Alarm.Every, Label = Clean(label, 60), Zone = string.IsNullOrEmpty(zone) ? null : zone, On = true };
+            return AddAlarm(new AlarmSpec { Hour = hour, Minute = minute, Days = days, Label = label, Zone = zone });
+        }
+        public Alarm AddAlarm(AlarmSpec s)
+        {
+            var a = new Alarm { Id = NewId("a"), On = true };
+            Apply(a, s);
             a.NextTicks = Schedule.Next(a, Now, ZoneOf(a)).Ticks;
             D.Alarms.Add(a); Change(); return a;
         }
+        void Apply(Alarm a, AlarmSpec s)
+        {
+            a.Hour = Math.Max(0, Math.Min(23, s.Hour)); a.Minute = Math.Max(0, Math.Min(59, s.Minute)); a.Days = s.Days & Alarm.Every;
+            a.EveryDays = s.EveryDays < 2 ? 0 : Math.Min(Alarm.MaxEveryDays, s.EveryDays);
+            a.Label = Clean(s.Label, 60); a.Zone = string.IsNullOrEmpty(s.Zone) ? null : s.Zone;
+            a.Sound = Tones.Valid(s.Sound) ? s.Sound : null; a.Ramp = s.Ramp;
+            a.From = a.EveryDays >= 2 ? FirstDay(a) : null;
+        }
+        // every N days starts on the first day that time still comes round (today if it's later today, else tomorrow)
+        string FirstDay(Alarm a)
+        {
+            var tz = ZoneOf(a); var daily = new Alarm { Hour = a.Hour, Minute = a.Minute, Days = Alarm.Every };
+            return Schedule.ToLocal(Schedule.Next(daily, Now, tz), tz).Date.ToString("yyyy-MM-dd", T.Inv);
+        }
+        // 1.2 edit in place: same id, same place in the list. A changed time / days / zone takes effect for the next ring (the alarm
+        // switches on; a snooze or a skip is dropped). A changed name, sound or gentle wake alone leaves the schedule as it was.
+        public bool EditAlarm(string id, AlarmSpec s)
+        {
+            var a = AlarmById(id); if (a == null || s == null) return false;
+            var before = Tuple.Create(a.Hour, a.Minute, a.Days, a.EveryDays, a.Zone ?? "");
+            var from = a.From;
+            Apply(a, s);
+            if (Tuple.Create(a.Hour, a.Minute, a.Days, a.EveryDays, a.Zone ?? "").Equals(before)) { a.From = from; Change(); return true; }
+            a.On = true; Reschedule(a); return true;
+        }
+        // 1.2: a copy just below the original (on, with the same time, days, zone, sound and gentle wake)
+        public Alarm DuplicateAlarm(string id)
+        {
+            var a = AlarmById(id); if (a == null) return null;
+            var copy = new Alarm { Id = NewId("a"), On = true }; Apply(copy, AlarmSpec.Of(a));
+            copy.NextTicks = Schedule.Next(copy, Now, ZoneOf(copy)).Ticks;
+            D.Alarms.Insert(D.Alarms.IndexOf(a) + 1, copy); Change(); return copy;
+        }
+        // 1.2: skip the next ring of a repeating alarm (it carries on after that); Unskip puts it back
+        public bool SkipNext(string id)
+        {
+            var a = AlarmById(id); if (a == null || !a.Repeats || !a.On || a.NextTicks <= 0 || a.SkipTicks > 0) return false;
+            a.SkipTicks = a.NextTicks; a.NextTicks = Schedule.Next(a, T.Utc(a.NextTicks), ZoneOf(a)).Ticks; Change(); return true;
+        }
+        public bool Unskip(string id)
+        {
+            var a = AlarmById(id); if (a == null || a.SkipTicks <= 0) return false;
+            if (T.Utc(a.SkipTicks) > Now && a.On) a.NextTicks = a.SkipTicks;
+            a.SkipTicks = 0; Change(); return true;
+        }
+        // null = the default sound
+        public bool SetAlarmSound(string id, string sound) { var a = AlarmById(id); if (a == null || (sound != null && !Tones.Valid(sound))) return false; a.Sound = sound; Change(); return true; }
         public Alarm AlarmById(string id) { return D.Alarms.FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase)); }
         // after its time, days, zone or on/off changed
         public void Reschedule(Alarm a)
         {
-            a.SnoozeTicks = 0;
+            a.SnoozeTicks = 0; a.SkipTicks = 0;
             a.NextTicks = a.On ? Schedule.Next(a, Now, ZoneOf(a)).Ticks : 0;
             Change();
         }
         public void SetAlarmOn(Alarm a, bool on) { a.On = on; Reschedule(a); }
         // the PC's time zone changed: alarms on "this PC's time" follow it (7:00 stays 7:00 where you are now)
-        public void Rezone() { foreach (var a in D.Alarms.Where(x => x.On && string.IsNullOrEmpty(x.Zone))) a.NextTicks = Schedule.Next(a, Now, ZoneOf(a)).Ticks; Change(); }
+        public void Rezone()
+        {
+            foreach (var a in D.Alarms.Where(x => x.On && string.IsNullOrEmpty(x.Zone)))
+            {
+                var first = Schedule.Next(a, Now, ZoneOf(a));
+                if (a.SkipTicks > 0) { a.SkipTicks = first.Ticks; first = Schedule.Next(a, first, ZoneOf(a)); }   // 1.2: still skipping the next one
+                a.NextTicks = first.Ticks;
+            }
+            Change();
+        }
         public Alarm NextAlarm() { return D.Alarms.Where(a => a.On && a.NextTicks > 0 || a.SnoozeTicks > 0).OrderBy(a => a.SnoozeTicks > 0 ? a.SnoozeTicks : a.NextTicks).FirstOrDefault(); }
 
         // ---- reminders
@@ -434,6 +553,26 @@ namespace HallowClock
             var p = Remind.Parse(sentence, LocalNow);
             if (!p.Ok) { error = p.Error; return null; }
             error = null; return AddReminder(Schedule.ToUtc(p.Due, Clock.Zone), p.Text);
+        }
+
+        public Reminder ReminderById(string id) { return D.Reminders.FirstOrDefault(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase)); }
+        // 1.2 edit in place: new words (blank = keep them) and / or a new time said the usual way ("at 9pm", "tomorrow 8:00",
+        // "in 20 min"; blank = keep the time). Same id, so Hallow Remote's list follows it.
+        public bool EditReminder(string id, string text, string when, out string error)
+        {
+            error = null; var r = ReminderById(id);
+            if (r == null) { error = "no such reminder"; return false; }
+            long due = r.DueTicks;
+            if (!string.IsNullOrWhiteSpace(when))
+            {
+                var p = Remind.Parse(when, LocalNow);
+                if (!p.Ok) { error = p.Error; return false; }
+                due = Schedule.ToUtc(p.Due, Clock.Zone).Ticks;
+                if (string.IsNullOrWhiteSpace(text) && p.Text != "Reminder") text = p.Text;   // "at 9pm call mum" in the time box also sets the words
+            }
+            var t = Clean(text, 200);
+            if (t != null) r.Text = t;
+            r.DueTicks = due; Change(); return true;
         }
 
         // ---- the stopwatch
@@ -480,15 +619,26 @@ namespace HallowClock
             var now = Now; var next = NextAlarm();
             long nextT = next == null ? 0 : (next.SnoozeTicks > 0 ? next.SnoozeTicks : next.NextTicks);
             var running = D.Timers.Where(t => t.Running).ToList();
+            var first = running.OrderBy(t => t.Remaining(now)).FirstOrDefault();
             return new Dictionary<string, object> {
                 { "timers", D.Timers.Count }, { "timersRunning", running.Count },
                 { "nextTimerSeconds", running.Count == 0 ? (object)null : (int)Math.Ceiling(running.Min(t => t.Remaining(now))) },
+                // 1.2, for Hallow Overlay's in-game line: when the next timer ends (Unix ms, UTC - it can count down smoothly between
+                // writes) and its full length (for a progress bar). Numbers only, like everything else here.
+                { "nextTimerEndsUnixMs", first == null ? (object)null : UnixMs(T.Utc(first.EndTicks)) },
+                { "nextTimerTotalSeconds", first == null ? (object)null : (int)Math.Round(first.TotalSec) },
+                { "timersPaused", D.Timers.Count(t => t.State == TimerStates.Paused) },
+                { "ringingTimers", RingingNow().Count(x => x.Kind == Kinds.Timer) },
                 { "alarms", D.Alarms.Count }, { "alarmsOn", D.Alarms.Count(a => a.On) },
                 { "nextAlarmMinutes", nextT == 0 ? (object)null : (int)Math.Ceiling((T.Utc(nextT) - now).TotalMinutes) },
+                { "nextAlarmUnixMs", nextT == 0 ? (object)null : UnixMs(T.Utc(nextT)) },
                 { "reminders", D.Reminders.Count }, { "ringing", RingingNow().Count },
                 { "stopwatchRunning", D.Stopwatch.Running }, { "laps", D.Stopwatch.Laps.Count }, { "worldClocks", D.Clocks.Count },
             };
         }
+
+        static readonly DateTime Epoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        public static long UnixMs(DateTime utc) { return (long)Math.Round((utc - Epoch).TotalMilliseconds); }
 
         public static string Clean(string s, int max)
         {

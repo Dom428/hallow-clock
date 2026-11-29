@@ -1,5 +1,9 @@
-Hallow Clock 1.1
+Hallow Clock 1.2
 ================
+
+What's new in 1.2: edit in place - rename a timer, change an alarm's time, days, name, zone and sound without deleting it, edit a
+reminder's words or time. A sound for each alarm with a Preview button, optional gentle wake (quiet to full volume over 30 s),
+duplicate an alarm, skip its next ring, "every N days" alarms, and quick +5 / +10 / +15 in the tray.
 
 What's new in 1.1: a cleaner, calmer look matching Hallow Hub - text tabs along the top, borderless cards, quiet buttons, a
 slim status bar.

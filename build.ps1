@@ -5,6 +5,8 @@
 #                        banner / sound), persistence round trip, pipe commands over a real pipe, status.json without labels, the
 #                        overlay never over a screen's middle, the pages in dark and light). Tests use a FAKE clock and a recording
 #                        notifier: no toasts, no sounds, no windows on screen, nothing outside their own temp folder.
+#                        1.2: edit in place, duplicate / skip next / every N days, quick +5 / +10 / +15, gentle wake, the sound
+#                        preview (a no-op in tests), status.json for Hallow Overlay, the editors drawn in dark and light.
 param([switch]$Tests)
 $ErrorActionPreference = 'Stop'
 $fw = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"

@@ -34,6 +34,19 @@ namespace HallowClock
                 // the narrowest the window goes (MinWidth): nothing may be cut off
                 Action<string> narrow = page => { mw.FormMessage = null; mw.Go(page); Snap.Save(mw, Path.Combine(dir, page + "-narrow-" + look + ".png"), mw.MinWidth, 0); };
                 narrow("timers"); narrow("alarms"); narrow("settings");
+                narrow("reminders");
+                // 1.2: the editors in place (full width and the narrowest)
+                Action<string, string, string> edit = (page, id, name) =>
+                {
+                    mw.FormMessage = null; mw.Go(page); mw.Edit(id);
+                    Snap.Save(mw, Path.Combine(dir, name + "-" + look + ".png"), 1000, 0);
+                    Snap.Save(mw, Path.Combine(dir, name + "-narrow-" + look + ".png"), mw.MinWidth, 0);
+                    mw.StopEditing();
+                };
+                edit("alarms", c.E.D.Alarms.First(a => a.Label == "Wind down").Id, "alarm-edit");
+                edit("alarms", c.E.D.Alarms.First(a => a.EveryDays >= 2).Id, "alarm-edit-every");
+                edit("timers", c.E.D.Timers.First(t => t.Label == "Tea").Id, "timer-rename");
+                edit("reminders", c.E.D.Reminders.OrderBy(r => r.DueTicks).Skip(1).First().Id, "reminder-edit");
                 c.E.Dismiss(null);
                 shot("timers", "timers-quiet");
                 mw.CloseForReal();
@@ -85,11 +98,12 @@ namespace HallowClock
             clock.Utc = WhenUtc.AddSeconds(-372 + 900 - 900);   // Pizza has 6:12 left at the snapshot's moment
             clock.Utc = T.Utc(pizza.EndTicks).AddSeconds(-372);   // Pizza has 6:12 left at the snapshot's moment
             // alarms
-            e.AddAlarm(7, 0, Alarm.Weekdays, "Work", null);
+            var work = e.AddAlarm(7, 0, Alarm.Weekdays, "Work", null); e.SkipNext(work.Id);   // 1.2: skipping Monday
+            e.AddAlarm(new AlarmSpec { Hour = 18, Minute = 30, EveryDays = 3, Label = "Water the plants", Sound = Tones.Soft });   // 1.2: every 3 days, own sound
             e.AddAlarm(9, 30, Alarm.Weekend, null, null);
             var once = e.AddAlarm(6, 15, 0, "Airport taxi", null); e.SetAlarmOn(once, false);
             e.AddAlarm(8, 0, 1 << (int)DayOfWeek.Monday, "Call Kenji", "Tokyo Standard Time");
-            var sn = e.AddAlarm(22, 0, Alarm.Every, "Wind down", null); sn.SnoozeTicks = clock.UtcNow.AddMinutes(7).Ticks;
+            var sn = e.AddAlarm(new AlarmSpec { Hour = 22, Minute = 0, Days = Alarm.Every, Label = "Wind down", Sound = Tones.Bell, Ramp = true }); sn.SnoozeTicks = clock.UtcNow.AddMinutes(7).Ticks;
             // reminders
             string err;
             e.AddReminder("in 25 min to stretch and drink some water", out err);

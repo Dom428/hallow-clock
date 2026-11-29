@@ -26,14 +26,14 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyProduct("Hallow Clock")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("Timers, alarms, stopwatch and quick reminders that work around your games")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 namespace HallowClock
 {
     public static class Program
     {
-        public const string Version = "1.1";
+        public const string Version = "1.2";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -183,8 +183,17 @@ namespace HallowClock
             if (Main != null && Main.IsVisible) Main.Tick();
             if (overlay != null) overlay.Update();
             if (ticks % 2 == 0 && tray != null) tray.Text = TrayText();
-            if (ticks % 10 == 0) WriteStatus();
-            if (dirty && ticks % 4 == 0) SaveNow();
+            if (dirty && ticks % 4 == 0) { SaveNow(); WriteStatus(); }   // 1.2: status.json follows a change within 2 s (Hallow Overlay's line)
+            else if (ticks % 10 == 0) WriteStatus();
+        }
+        // 1.2: hear a sound from the window (the alarm sound picker, Settings' Play). Never in tests, test mode or --snap.
+        public int Previews;   // tests: how many previews were asked for (none of them made a sound)
+        public bool Preview(string sound, int volume)
+        {
+            Previews++;
+            if (SnapMode || Paths.TestMode || Snap.On) return false;
+            var wav = Tones.For(S, sound, volume); if (wav == null) return false;
+            N.Play(wav, 1); return true;
         }
         public void SaveNow() { if (SnapMode) return; dirty = false; lock (Gate) E.D.SaveTo(Paths.DataFile); }
         public string TrayText()
@@ -212,11 +221,16 @@ namespace HallowClock
             if (!gaming) try { toasts = ToastsWork(); } catch { }
             var r = Router.Decide(S, gaming, mons, gm, toasts);
             lock (Routes) { Routes.Add(r); if (Routes.Count > 50) Routes.RemoveAt(0); }
-            string sound = null; if (a.Kind == Kinds.Alarm) { var al = E.AlarmById(a.ItemId); if (al != null) sound = al.Sound; }
+            string sound = null; bool ramp = false;
+            if (a.Kind == Kinds.Alarm) { var al = E.AlarmById(a.ItemId); if (al != null) { sound = al.Sound; ramp = al.Ramp; } }
+            // 1.2: an alarm's own sound wins over the default one (also when the default is Silent, or the alarm's is)
+            if (Tones.Valid(sound)) r.Sound = sound != Tones.Silent && r.Volume > 0 && (gaming ? S.GameSound : true);
+            // 1.2 gentle wake: outside games only (in a game it's one short sound anyway)
+            r.Ramp = ramp && !gaming && r.Sound && r.Repeats > 1;
             Ui(() =>
             {
                 N.Show(a, r);
-                if (r.Sound) N.Play(Tones.For(S, sound, r.Volume), r.Repeats);
+                if (r.Sound) { if (r.Ramp) N.PlaySeries(Tones.Ramp(S, sound, r.Volume), r.Repeats); else N.Play(Tones.For(S, sound, r.Volume), r.Repeats); }
                 if (Main != null && Main.IsVisible) Main.Refresh();
             });
             return r;
@@ -400,12 +414,59 @@ namespace HallowClock
                 case "list": lock (Gate) return Ok(ListData());
                 case "pause": case "resume": case "cancel": case "plus": case "reset":
                     {
-                        if (arg == "") return "error use " + cmd + " <id>";
+                        if (arg == "") return "error use " + cmd + " <id>" + (cmd == "plus" ? " [minutes]" : "");
+                        double plusMin = 1;   // 1.2: plus <id> [minutes]
+                        if (cmd == "plus" && parts.Length > 2 && !Minutes(parts[2], out plusMin)) return "error use plus <id> [minutes]   (minutes 0.1 to 6000)";
                         bool done; List<Alert> before;
                         lock (Gate) before = E.RingingNow();
-                        lock (Gate) done = cmd == "pause" ? E.Pause(arg) : cmd == "resume" ? E.Resume(arg) : cmd == "plus" ? E.PlusMinute(arg) : cmd == "reset" ? E.ResetTimer(arg) : E.Cancel(arg);
+                        lock (Gate) done = cmd == "pause" ? E.Pause(arg) : cmd == "resume" ? E.Resume(arg) : cmd == "plus" ? E.PlusMinutes(arg, plusMin) : cmd == "reset" ? E.ResetTimer(arg) : E.Cancel(arg);
                         if (!done) return "error no such " + (cmd == "cancel" ? "timer, reminder or alarm" : "timer") + (cmd == "pause" ? " running" : "");
                         AfterAnswer(before);   // resume / +1 min / reset / cancel also stop that item ringing
+                        Ui(Refresh); return "ok";
+                    }
+                case "quick":   // 1.2: quick +5 / +10 / +15 - more time on the ringing / next timer, or a new timer
+                    {
+                        double min; if (!Minutes(arg, out min)) return "error use quick <minutes>   (e.g. quick 5)";
+                        ClockTimer t; bool extended; List<Alert> before;
+                        lock (Gate) { before = E.RingingNow(); t = E.Quick(min, out extended); }
+                        AfterAnswer(before);
+                        Ui(Refresh);
+                        lock (Gate) return Ok(new Dictionary<string, object> { { "id", t.Id }, { "extended", extended }, { "seconds", (int)Math.Ceiling(t.Remaining(E.Now)) } });
+                    }
+                case "rename":   // 1.2: rename <id> <name> - a timer's or an alarm's name, or a reminder's words (same id)
+                    {
+                        if (arg == "") return "error use rename <id> <name>";
+                        var name = rest(2); bool done = false; string err = null;
+                        lock (Gate)
+                        {
+                            if (E.Timer(arg) != null) done = E.RenameTimer(arg, name);
+                            else if (E.AlarmById(arg) != null) { var sp = AlarmSpec.Of(E.AlarmById(arg)); sp.Label = name; done = E.EditAlarm(arg, sp); }
+                            else if (E.ReminderById(arg) != null) { if (name.Length == 0) err = "a reminder needs some words"; else done = E.EditReminder(arg, name, null, out err); }
+                            else err = "no such timer, alarm or reminder";
+                        }
+                        if (!done) return "error " + (err ?? "couldn't rename that");
+                        Ui(Refresh); return "ok";
+                    }
+                case "skip": case "unskip": case "duplicate":   // 1.2: an alarm by id
+                    {
+                        if (arg == "") return "error use " + cmd + " <alarm id>";
+                        string newId = null; bool done;
+                        lock (Gate)
+                        {
+                            if (cmd == "duplicate") { var cp = E.DuplicateAlarm(arg); done = cp != null; if (cp != null) newId = cp.Id; }
+                            else done = cmd == "skip" ? E.SkipNext(arg) : E.Unskip(arg);
+                        }
+                        if (!done) return "error " + (cmd == "skip" ? "no such repeating alarm that's on (or it's skipping already)" : cmd == "unskip" ? "no such alarm skipping a ring" : "no such alarm");
+                        Ui(Refresh);
+                        if (newId != null) return Ok(new Dictionary<string, object> { { "id", newId } });
+                        lock (Gate) { var a = E.AlarmById(arg); return Ok(new Dictionary<string, object> { { "next", a.NextTicks > 0 ? Family.Time(Schedule.ToLocal(T.Utc(a.NextTicks), E.Clock.Zone)) : null } }); }
+                    }
+                case "sound":   // 1.2: sound <alarm id> <chime|bell|beep|digital|soft|rise|custom|silent|default>
+                    {
+                        var tone = parts.Length > 2 ? parts[2].ToLowerInvariant() : "";
+                        if (arg == "" || !(tone == "default" || Tones.Valid(tone))) return "error use sound <alarm id> <" + string.Join("|", Tones.Builtin) + "|custom|silent|default>";
+                        bool done; lock (Gate) done = E.SetAlarmSound(arg, tone == "default" ? null : tone);
+                        if (!done) return "error no such alarm";
                         Ui(Refresh); return "ok";
                     }
                 case "dismiss": { var n = Dismiss(arg == "" ? null : parts[1]); return Ok(new Dictionary<string, object> { { "dismissed", n } }); }
@@ -430,7 +491,9 @@ namespace HallowClock
             return new Dictionary<string, object> {
                 { "timers", E.D.Timers.Select(t => (object)new Dictionary<string, object> { { "id", t.Id }, { "label", t.Label }, { "state", t.State }, { "seconds", (int)Math.Ceiling(t.Remaining(now)) }, { "total", (int)Math.Round(t.TotalSec) } }).ToList() },
                 { "alarms", E.D.Alarms.Select(a => (object)new Dictionary<string, object> { { "id", a.Id }, { "label", a.Label }, { "time", a.Hour.ToString("00") + ":" + a.Minute.ToString("00") }, { "days", a.DaysText }, { "on", a.On },
-                    { "zone", a.Zone }, { "next", a.NextTicks > 0 ? Family.Time(Schedule.ToLocal(T.Utc(a.SnoozeTicks > 0 ? a.SnoozeTicks : a.NextTicks), z)) : null } }).ToList() },
+                    { "zone", a.Zone }, { "next", a.NextTicks > 0 ? Family.Time(Schedule.ToLocal(T.Utc(a.SnoozeTicks > 0 ? a.SnoozeTicks : a.NextTicks), z)) : null },
+                    // 1.2
+                    { "sound", a.Sound }, { "ramp", a.Ramp }, { "everyDays", a.EveryDays }, { "skipping", a.SkipTicks > 0 ? Family.Time(Schedule.ToLocal(T.Utc(a.SkipTicks), z)) : null } }).ToList() },
                 { "reminders", E.D.Reminders.OrderBy(r => r.DueTicks).Select(r => (object)new Dictionary<string, object> { { "id", r.Id }, { "text", r.Text }, { "due", Family.Time(Schedule.ToLocal(T.Utc(r.DueTicks), z)) } }).ToList() },
                 { "stopwatch", new Dictionary<string, object> { { "running", E.Watch.Running }, { "ms", (long)E.Watch.ElapsedMs(now) }, { "laps", E.Watch.Laps.Count } } },
                 { "ringing", E.RingingNow().Select(a => (object)new Dictionary<string, object> { { "id", a.Id }, { "kind", a.Kind }, { "item", a.ItemId }, { "title", a.Title }, { "text", a.Text }, { "missed", a.Missed } }).ToList() },
@@ -443,15 +506,27 @@ namespace HallowClock
             int ring; bool watch; lock (Gate) { ring = E.RingingNow().Count; watch = E.Watch.Running; }
             if (ring > 0) { l.Add(it("dismiss", ring == 1 ? "Dismiss" : "Dismiss all (" + ring + ")")); l.Add(it("snooze", "Snooze " + S.SnoozeMinutes + " min")); l.Add(new Dictionary<string, object> { { "id", "-" } }); }
             foreach (var p in S.Presets.Take(4)) l.Add(it("timer" + p, "Timer " + p + " min"));
+            // 1.2 quick +5 / +10 / +15: on the ringing / next timer when there is one, else a new timer
+            bool target; lock (Gate) target = E.QuickTarget() != null;
+            foreach (var q in QuickMinutes) l.Add(it("quick" + q, target ? "+" + q + " min on the next timer" : "+" + q + " min timer"));
             l.Add(it("stopwatch", watch ? "Stop the stopwatch" : "Start the stopwatch"));
             l.Add(it("overlay", S.Overlay ? "Hide the mini overlay" : "Show the mini overlay"));
             l.Add(new Dictionary<string, object> { { "id", "-" } });
             l.Add(it("alarms", "Alarms")); l.Add(it("reminders", "Reminders")); l.Add(it("settings", "Settings"));
             return l;
         }
+        public static readonly int[] QuickMinutes = { 5, 10, 15 };
         public string Invoke(string id)
         {
             id = id ?? "";
+            if (id.StartsWith("quick"))
+            {
+                int m; if (!int.TryParse(id.Substring(5), out m) || m <= 0 || m > 6000) return "unknown item";
+                bool extended; List<Alert> before;
+                lock (Gate) { before = E.RingingNow(); E.Quick(m, out extended); }
+                AfterAnswer(before);
+                Flash("hourglass-half", extended ? "+" + m + " min on the timer" : m + " min timer started", 2.5); Refresh(); return null;
+            }
             if (id.StartsWith("timer"))
             {
                 int m; if (!int.TryParse(id.Substring(5), out m) || m <= 0 || m > 6000) return "unknown item";

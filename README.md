@@ -2,18 +2,34 @@
 
 Timers, alarms, a stopwatch and quick reminders that **work around your games**. A Hallow family app for Windows 10 / 11.
 
+**What's new in 1.2:**
+- **Edit in place**: rename a timer (it keeps counting); change an alarm's time, days, name, time zone, sound and gentle wake
+  without deleting it (same alarm, same place - the change takes effect for the next ring); change a reminder's words and / or
+  its time ("at 9pm", "tomorrow 8:00", "in 20 min"). Everything survives a restart.
+- **A sound for each alarm**, picked in the window, with a **Preview** button (default = the sound in Settings).
+- **Gentle wake** (off by default, per alarm): the alarm starts quiet and reaches full volume after 30 s. Outside games only.
+- **Duplicate** an alarm, **skip its next ring** (and undo that), and **every N days** repeats (every 2 to 30 days).
+- **Quick +5 / +10 / +15** in the tray (and Hallow Hub's icon) and over the pipe (`quick 5`): more time on the ringing or next
+  timer, or a new timer when none runs.
+- **status.json for Hallow Overlay's in-game line**: the next timer's end time and length, paused / ringing timer counts and the
+  next alarm as Unix times (numbers only - still no labels). See "For Hallow Overlay" below.
+- Fixed: the embedded app manifest named its assembly "Hallow.Paint"; it's "Hallow.Clock" now.
+
 **What's new in 1.1:** a cleaner, calmer look matching Hallow Hub - text tabs along the top instead of the sidebar (the time now
 and Settings behind the gear on the right), borderless cards, quiet ghost buttons with one accent action per page, quiet day pills
 and a slim status bar. Same features, settings, pipe commands and status.json.
 
 - **Timers**: as many as you like, each with a name. Presets (5 / 10 / 15 / 30 min, editable), or type a length: `25`, `1:30`,
-  `1h30`, `90s`. Pause, resume, +1 min, reset. They keep running with the window closed and through a restart.
-- **Alarms**: once, or on the weekdays you pick, with a name. Optionally on another time zone's clock ("Mon 08:00 Tokyo time").
-  Snooze (1 to 30 min). Saved, survive restarts, and ring after sleep.
+  `1h30`, `90s`. Pause, resume, +1 min, reset, rename (pen, or double-click the name). They keep running with the window closed
+  and through a restart. Quick +5 / +10 / +15 from the tray.
+- **Alarms**: once, on the weekdays you pick, or every N days, with a name. Optionally on another time zone's clock ("Mon 08:00
+  Tokyo time"). Their own sound (with Preview) and an optional gentle wake. Edit (pen) in place; More (...) has Duplicate, Skip /
+  Don't skip the next ring, and Delete. Snooze (1 to 30 min). Saved, survive restarts, and ring after sleep. Changing the time,
+  days or zone switches the alarm on and drops a snooze or skip; changing only the name, sound or gentle wake keeps the rest.
 - **Stopwatch** with laps (fastest / slowest marked). Keeps counting with the window closed.
 - **Quick reminders** typed the way you'd say them: `in 30 min to stretch`, `in 1h30 pizza`, `20m tea`, `at 9pm call mum`,
   `tomorrow 8:00 bins out`, `friday at 6pm pay rent`, `tonight at 10 check the oven`. A live preview shows what was understood.
-  Parsed on this PC - no online service.
+  Parsed on this PC - no online service. Edit a reminder (pen): new words and / or a new time ("at 9pm"; blank keeps it).
 - **World clocks** from Windows' own time zone list (no internet), with the difference from you and "summer time" when it applies.
 - **Mini timer overlay** (optional): running timers and the stopwatch in a small always-on-top box. Click-through, never takes
   focus, only in a corner you pick (top-right by default) on the monitor you pick - it can't be put over the middle of a screen.
@@ -52,6 +68,8 @@ Every time is kept in UTC and turned into a wall time with the time zone's own r
 
 Built-in tones made on this PC (Chime, Bell, Beep, Digital alarm, Soft pulse, Rising - nothing downloaded), your own 16-bit PCM
 `.wav` (read from where it is, up to 8 MB; a file that can't be read falls back to the chime), or Silent. Volume 0-100.
+Each alarm can have its own sound (it wins over the default, also when the default is Silent). **Gentle wake** (per alarm, off by
+default): outside games the repeats go from 15% to the full volume over 30 s; in a game it stays one short sound.
 
 ## The Hallow family
 
@@ -73,7 +91,7 @@ Only this Windows user can open the pipe; never over the network. `--cmd` prints
 
 | Command | Reply |
 |---|---|
-| `ping` | `ok {"app":"Clock","version":"1.0","look":"dark"}` |
+| `ping` | `ok {"app":"Clock","version":"1.2","look":"dark"}` |
 | `status` | `ok` + the same JSON as status.json |
 | `open [timers\|alarms\|stopwatch\|reminders\|clocks\|settings]` | `ok` |
 | `timer <minutes> [label]` | `ok {"id":"t3","seconds":600}` - starts a new timer (minutes 0.1-6000, `2.5` ok) |
@@ -81,16 +99,41 @@ Only this Windows user can open the pipe; never over the network. `--cmd` prints
 | `remind <sentence>` | same - `remind in 20 min to stretch`, `remind at 9pm call mum`, `remind tomorrow 8:00 bins` |
 | `stopwatch [start\|stop\|lap\|reset]` | `ok {"running":true,"ms":12345,"laps":2}` |
 | `list` | `ok {"timers":[...],"alarms":[...],"reminders":[...],"stopwatch":{...},"ringing":[...]}` - **with** labels (this user's pipe only) |
-| `pause\|resume\|plus\|reset\|cancel <id>` | `ok` (`plus` = +1 min; `cancel` also removes reminders / alarms) |
+| `pause\|resume\|plus\|reset\|cancel <id>` | `ok` (`plus` = +1 min, `plus <id> 5` = +5 min; `cancel` also removes reminders / alarms) |
+| `quick <minutes>` | `ok {"id":"t3","extended":true,"seconds":540}` - more time on the ringing / next timer, or a new timer when none runs |
+| `rename <id> <name>` | `ok` - a timer's or alarm's name, or a reminder's words (same id) |
+| `skip\|unskip <alarm id>` | `ok {"next":"2026-12-01T07:00:00"}` - skip the next ring of a repeating alarm / put it back |
+| `duplicate <alarm id>` | `ok {"id":"a7"}` - a copy just below it |
+| `sound <alarm id> <tone>` | `ok` - `chime\|bell\|beep\|digital\|soft\|rise\|custom\|silent\|default` |
 | `dismiss [id]`, `snooze [id]` | `ok {"dismissed":2}` / `ok {"snoozed":1,"minutes":9}` - all ringing, or one |
-| `menu`, `invoke <id>` | Hallow Hub's icon menu (`open`, `timer5`..., `stopwatch`, `overlay`, `dismiss`, `snooze`, `alarms`, `reminders`, `settings`) |
+| `menu`, `invoke <id>` | Hallow Hub's icon menu (`open`, `timer5`..., `quick5` / `quick10` / `quick15`, `stopwatch`, `overlay`, `dismiss`, `snooze`, `alarms`, `reminders`, `settings`) |
 | `quit` | `ok`, saves and exits |
 
 ### status.json (`%APPDATA%\HallowClock\status.json`) - counts and states only
 
-`app, version, updated, running, timers, timersRunning, nextTimerSeconds, alarms, alarmsOn, nextAlarmMinutes, reminders, ringing,
-stopwatchRunning, laps, worldClocks, gaming, overlay, trayHosted, look, lastCrash`. **Never** a timer / alarm label, a reminder's
-words or a game's name.
+`app, version, updated, running, timers, timersRunning, nextTimerSeconds, nextTimerEndsUnixMs, nextTimerTotalSeconds,
+timersPaused, ringingTimers, alarms, alarmsOn, nextAlarmMinutes, nextAlarmUnixMs, reminders, ringing, stopwatchRunning, laps,
+worldClocks, gaming, overlay, trayHosted, look, lastCrash`. **Never** a timer / alarm label, a reminder's words or a game's name.
+It's rewritten within about 2 s of any change (and every 5 s anyway). `list` also has each alarm's `sound`, `ramp`, `everyDays`
+and `skipping` (1.2).
+
+### For Hallow Overlay (its in-game timer line)
+
+Overlay only needs to **read** `%APPDATA%\HallowClock\status.json` (no pipe call, nothing to change in Hallow Clock):
+
+| Field | Meaning |
+|---|---|
+| `running` | `false` (or a file older than ~15 s by `updated`) = Hallow Clock isn't running: hide the line |
+| `nextTimerEndsUnixMs` | when the running timer that ends next reaches 0, UTC Unix milliseconds; `null` = no timer running |
+| `nextTimerSeconds` | the same as seconds left at the moment of writing (for apps that don't want to count down) |
+| `nextTimerTotalSeconds` | that timer's full length (for a small progress bar) |
+| `timersRunning`, `timersPaused` | how many; "+2" can be shown when more than one runs |
+| `ringingTimers`, `ringing` | something is ringing now (timers alone / anything) - e.g. "Time's up" |
+| `nextAlarmUnixMs`, `nextAlarmMinutes` | the next alarm (or snooze), UTC Unix ms / minutes from the write; `null` = none |
+
+Suggested line: if `ringingTimers > 0` show "Time's up"; else if `nextTimerEndsUnixMs` is set show the countdown
+`max(0, nextTimerEndsUnixMs - nowUtcMs)` as `m:ss` (`h:mm:ss` over an hour), re-reading the file when it changes. All numbers -
+there's no label to show (or leak) on stream.
 
 ### What the other Hallow apps need (not changed in this repo)
 
@@ -102,7 +145,9 @@ words or a game's name.
   uninstaller should run `HallowClock.exe --cmd quit` first (it saves alarms). Data: `%APPDATA%\HallowClock` (settings.json,
   clock.json, status.json, crashes\). Add `hallowclock` to the close-apps list.
 - **Hallow Remote**: pipe commands `timer <min> [label]`, `remind <min> <text>` / `remind <sentence>`, `stopwatch start|stop|lap|reset`,
-  `list`, `dismiss`, `snooze`, `pause|resume|plus|cancel <id>`. `list` carries labels for the phone; `status` doesn't.
+  `list`, `dismiss`, `snooze`, `pause|resume|plus|cancel <id>`; 1.2 adds `quick <min>`, `rename <id> <name>`, `skip|unskip <id>`,
+  `duplicate <id>`, `sound <id> <tone>`. `list` carries labels for the phone; `status` doesn't.
+- **Hallow Overlay**: an optional "next timer" line reading status.json as described above.
 
 ## Build and test
 
@@ -115,14 +160,17 @@ words or a game's name.
 .\tools\make-icon.ps1 # src\hallow.ico
 ```
 
-Tests (240) run in **test mode** (`HALLOW_CLOCK_TESTDIR` = a temp folder): a **fake clock** for every time-based check and a
+Tests (344) run in **test mode** (`HALLOW_CLOCK_TESTDIR` = a temp folder): a **fake clock** for every time-based check and a
 **recording notifier** - no toasts, no sounds, no windows on screen, no tray, its own pipe name and mutex, no update check, no
 installed Hallow app started. Covered: timer maths incl. pause / resume / +1 min, stopwatch laps, alarm scheduling (weekdays,
 once, UK and US DST gaps and repeats, other time zones, the PC changing zone), sleep / wake and restart catch-up with notes,
 snooze / dismiss / auto-stop, the reminder sentence parser (30 sentences + errors) and the entry boxes, game-mode routing (other
 monitor / banner / sound / never a toast), corner placement that never reaches a screen's middle, generated tones and .wav
 scaling, persistence round trip, pipe commands (direct and over a real pipe), status without labels, crash-path scrubbing, and
-every page drawn in dark and light. Files a test makes are deleted by name.
+every page drawn in dark and light. 1.2: edit in place (the next ring follows; survives a restart; 1.1 files still load),
+duplicate, skip next (also across a time zone change), every N days (incl. DST and sleep), quick +5 / +10 / +15, gentle wake and
+per-alarm sounds through the recording notifier, the sound preview (a no-op in tests), the new pipe commands and status fields,
+and every editor drawn full width and narrow in dark and light. Files a test makes are deleted by name.
 
 Package: `package\` (`INSTALL.bat`, `Install.ps1`, `Uninstall.ps1`, `README.txt`, `HallowClock.exe`, Font Awesome licence).
 

@@ -49,11 +49,16 @@ namespace HallowClock.Tests
                 Placement();
                 Sounds();
                 Persistence();
+                EditInPlace();
+                AlarmExtras();
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }; Program.LoadTheme(app);
                 DeliverPath();
                 PipeAndStatus();
+                GentleWake();
+                PipeAndOverlay12();
                 CrashScrub();
                 Pages();
+                EditorPages();
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }
             Family.Stopping = true;
@@ -527,6 +532,228 @@ namespace HallowClock.Tests
             Look.IsLight = false; Snap.On = false;
             var dark = Accent.Themed("<x c=\"#16121C\"/>"); Look.IsLight = true; var lightX = Accent.Themed("<x c=\"#16121C\"/>"); Look.IsLight = false;
             Ok(dark.Contains("#16121C") && lightX.Contains(Look.LBg), "look: the light palette swaps the dark background");
+        }
+
+        // ---------------- 1.2: edit in place (the next ring follows, and it survives a restart)
+        static void EditInPlace()
+        {
+            // Saturday 28 Nov 2026, 14:05 in London
+            var clock = new FakeClock(U(2026, 11, 28, 14, 5), London); var e = Engine(clock);
+            var t = e.AddTimer(600, "Pizza", true); clock.AdvanceSeconds(100);
+            Ok(e.RenameTimer(t.Id, "  Garlic bread ") && t.Label == "Garlic bread" && t.Running && Near(t.Remaining(clock.UtcNow), 500, 1e-6), "edit: rename a running timer - it keeps counting");
+            Ok(e.RenameTimer(t.Id, "   ") && t.Label == null && !e.RenameTimer("t999", "x"), "edit: a blank name = no name; an unknown id does nothing");
+            clock.AdvanceSeconds(500); var f = e.Tick(); Ok(f.Count == 1 && f[0].Title == "10 min timer", "edit: the ring uses the new name (here: none, so its length)");
+
+            var a = e.AddAlarm(7, 0, Alarm.Weekdays, "Work", null); var order = e.D.Alarms.IndexOf(a); var id = a.Id;
+            Ok(T.Utc(a.NextTicks) == U(2026, 11, 30, 7, 0), "edit: Work rings Monday 07:00 to begin with");
+            var sp = AlarmSpec.Of(a); sp.Hour = 6; sp.Minute = 45; sp.Days = 1 << (int)DayOfWeek.Sunday; sp.Label = "Early"; sp.Zone = null; sp.Sound = Tones.Bell; sp.Ramp = true;
+            Ok(e.EditAlarm(id, sp), "edit: alarm edited");
+            Ok(a.Id == id && e.D.Alarms.IndexOf(a) == order && e.D.Alarms.Count == 1, "edit: same id, same place - not deleted and re-added");
+            Ok(a.Hour == 6 && a.Minute == 45 && a.Label == "Early" && a.Sound == Tones.Bell && a.Ramp && T.Utc(a.NextTicks) == U(2026, 11, 29, 6, 45), "edit: new time, days, name, sound, gentle wake -> the next ring is Sunday 06:45");
+            sp = AlarmSpec.Of(a); sp.Zone = "Tokyo Standard Time"; sp.Days = 1 << (int)DayOfWeek.Monday; sp.Hour = 8; sp.Minute = 0; e.EditAlarm(id, sp);
+            Ok(T.Utc(a.NextTicks) == U(2026, 11, 29, 23, 0), "edit: a new zone - Monday 08:00 Tokyo time = Sunday 23:00 London");
+            e.SetAlarmOn(a, false); sp = AlarmSpec.Of(a); sp.Label = "Kenji"; e.EditAlarm(id, sp);
+            Ok(!a.On && a.NextTicks == 0 && a.Label == "Kenji", "edit: only the name changed -> an off alarm stays off");
+            sp = AlarmSpec.Of(a); sp.Hour = 9; e.EditAlarm(id, sp);
+            Ok(a.On && T.Utc(a.NextTicks) == U(2026, 11, 30, 0, 0), "edit: a new time switches it on (Monday 09:00 Tokyo)");
+            a.SnoozeTicks = clock.UtcNow.AddMinutes(5).Ticks; sp = AlarmSpec.Of(a); sp.Sound = Tones.Beep; e.EditAlarm(id, sp);
+            Ok(a.SnoozeTicks > 0 && a.Sound == Tones.Beep, "edit: a new sound alone keeps a snooze");
+            sp = AlarmSpec.Of(a); sp.Minute = 30; e.EditAlarm(id, sp);
+            Ok(a.SnoozeTicks == 0 && T.Utc(a.NextTicks) == U(2026, 11, 30, 0, 30), "edit: a new time drops the snooze and rings at the new time");
+            sp = AlarmSpec.Of(a); sp.Sound = "kazoo"; e.EditAlarm(id, sp); Ok(a.Sound == null, "edit: an unknown sound = the default");
+            Ok(!e.EditAlarm("a999", sp), "edit: an unknown alarm does nothing");
+            // the next ring is the edited one
+            var b = e.AddAlarm(14, 30, Alarm.Every, "Daily", null); sp = AlarmSpec.Of(b); sp.Hour = 14; sp.Minute = 40; sp.Label = "Tea break"; e.EditAlarm(b.Id, sp);
+            clock.Utc = U(2026, 11, 28, 14, 30); Ok(e.Tick().Count(x => x.ItemId == b.Id) == 0, "edit: the old time doesn't ring");
+            clock.Utc = U(2026, 11, 28, 14, 40); f = e.Tick(); Ok(f.Count(x => x.ItemId == b.Id && x.Title == "Tea break") == 1, "edit: the new time rings, with the new name");
+
+            var r = e.AddReminder(clock.UtcNow.AddMinutes(30), "Stretch"); string err;
+            Ok(e.EditReminder(r.Id, "Stretch and water", null, out err) && r.Text == "Stretch and water" && T.Utc(r.DueTicks) == U(2026, 11, 28, 15, 10), "edit: reminder words only - same time");
+            Ok(e.EditReminder(r.Id, "", "at 9pm", out err) && r.Text == "Stretch and water" && T.Utc(r.DueTicks) == U(2026, 11, 28, 21, 0), "edit: reminder time only (\"at 9pm\") - same words");
+            Ok(e.EditReminder(r.Id, null, "tomorrow 8:00 bins out", out err) && r.Text == "Bins out" && T.Utc(r.DueTicks) == U(2026, 11, 29, 8, 0), "edit: a time box with words sets both when the words box is blank");
+            Ok(!e.EditReminder(r.Id, "x", "whenever", out err) && err != null && r.Text == "Bins out", "edit: a time it can't read -> a helpful error, nothing changed");
+            Ok(!e.EditReminder("r999", "x", null, out err) && err != null, "edit: an unknown reminder -> error");
+            clock.Utc = U(2026, 11, 29, 8, 0); f = e.Tick(); Ok(f.Count(x => x.Kind == Kinds.Reminder && x.Text == "Bins out") == 1, "edit: the reminder rings at its new time with its new words");
+
+            // survives a restart
+            var t2 = e.AddTimer(300, "Old", false); e.RenameTimer(t2.Id, "New");
+            var c2 = e.AddAlarm(new AlarmSpec { Hour = 7, Minute = 30, EveryDays = 3, Label = "Plants", Sound = Tones.Soft, Ramp = true }); e.SkipNext(c2.Id);
+            var r2 = e.AddReminder(clock.UtcNow.AddHours(2), "Before"); e.EditReminder(r2.Id, "After", "in 3 hours", out err);
+            var file = Path.Combine(Dir, "edit12.json"); e.D.SaveTo(file); var back = ClockData.LoadFrom(file); File.Delete(file);
+            var ba = back.Alarms.First(x => x.Id == c2.Id);
+            Ok(back.Timers.First(x => x.Id == t2.Id).Label == "New" && ba.Label == "Plants" && ba.Sound == Tones.Soft && ba.Ramp && ba.EveryDays == 3 && ba.From == c2.From && ba.SkipTicks == c2.SkipTicks && ba.NextTicks == c2.NextTicks
+                && back.Reminders.First(x => x.Id == r2.Id).Text == "After" && back.Reminders.First(x => x.Id == r2.Id).DueTicks == U(2026, 11, 29, 11, 0).Ticks, "edit: renamed / edited / skipping / every-N-days items survive a restart");
+            // an older (1.1) clock.json without the new fields loads as before
+            var old = "{\"Alarms\":[{\"Days\":62,\"Hour\":7,\"Id\":\"a1\",\"Label\":\"Work\",\"Minute\":0,\"NextTicks\":" + U(2026, 11, 30, 7, 0).Ticks + ",\"On\":true,\"SnoozeTicks\":0,\"Sound\":null,\"Zone\":null}],\"NextId\":2}";
+            File.WriteAllText(file, old); var ol = ClockData.LoadFrom(file); File.Delete(file);
+            Ok(ol.Alarms.Count == 1 && ol.Alarms[0].EveryDays == 0 && !ol.Alarms[0].Ramp && ol.Alarms[0].SkipTicks == 0 && ol.Alarms[0].Repeats && ol.Alarms[0].DaysText == "Weekdays", "load: a 1.1 clock.json loads (no gentle wake, no skip, by days)");
+        }
+
+        // ---------------- 1.2: duplicate, skip next, every N days, quick +5 / +10 / +15
+        static void AlarmExtras()
+        {
+            var clock = new FakeClock(U(2026, 11, 28, 14, 5), London); var e = Engine(clock);
+            var w = e.AddAlarm(new AlarmSpec { Hour = 7, Minute = 0, Days = Alarm.Weekdays, Label = "Work", Sound = Tones.Bell, Ramp = true });
+            var other = e.AddAlarm(9, 0, 0, null, null);
+            var d = e.DuplicateAlarm(w.Id);
+            Ok(d != null && d.Id != w.Id && e.D.Alarms.IndexOf(d) == e.D.Alarms.IndexOf(w) + 1 && e.D.Alarms.Count == 3, "duplicate: a new alarm with its own id, just below the original");
+            Ok(d.Label == "Work" && d.Days == Alarm.Weekdays && d.Sound == Tones.Bell && d.Ramp && d.On && d.NextTicks == w.NextTicks, "duplicate: same time, days, name, sound and gentle wake");
+            var sp = AlarmSpec.Of(d); sp.Hour = 8; e.EditAlarm(d.Id, sp); Ok(w.Hour == 7 && d.Hour == 8, "duplicate: editing the copy leaves the original alone");
+            Ok(e.DuplicateAlarm("a999") == null, "duplicate: an unknown id does nothing");
+
+            // skip next: Work rings Mon 30 Nov 07:00 -> skipped, so Tue 1 Dec
+            Ok(e.SkipNext(w.Id) && T.Utc(w.SkipTicks) == U(2026, 11, 30, 7, 0) && T.Utc(w.NextTicks) == U(2026, 12, 1, 7, 0), "skip: Monday's ring is skipped, the next is Tuesday");
+            Ok(!e.SkipNext(w.Id), "skip: only one skip at a time");
+            Ok(!e.SkipNext(other.Id), "skip: a once alarm can't skip (switch it off instead)");
+            Ok(e.Unskip(w.Id) && w.SkipTicks == 0 && T.Utc(w.NextTicks) == U(2026, 11, 30, 7, 0), "skip: don't skip -> Monday again");
+            e.SkipNext(w.Id);
+            clock.Utc = U(2026, 11, 30, 7, 0); var f = e.Tick();
+            Ok(!f.Any(x => x.ItemId == w.Id) && w.SkipTicks == 0, "skip: Monday 07:00 stays quiet (and the skip clears itself)");
+            clock.Utc = U(2026, 12, 1, 7, 0); f = e.Tick();
+            Ok(f.Count(x => x.ItemId == w.Id) == 1 && T.Utc(w.NextTicks) == U(2026, 12, 2, 7, 0), "skip: Tuesday rings, then it carries on as usual");
+            e.SkipNext(w.Id); var sp2 = AlarmSpec.Of(w); sp2.Minute = 15; e.EditAlarm(w.Id, sp2);
+            Ok(w.SkipTicks == 0 && T.Utc(w.NextTicks) == U(2026, 12, 1, 7, 15), "skip: changing the time drops the skip (07:15 is still to come today)");
+            e.SkipNext(w.Id); clock.Z = NewYork; e.Rezone();
+            Ok(w.SkipTicks > 0 && T.Utc(w.SkipTicks) == U(2026, 12, 1, 12, 15) && T.Utc(w.NextTicks) == U(2026, 12, 2, 12, 15), "skip: still skipping the next one after the PC changes time zone");
+            clock.Z = London;
+
+            // every N days (counted from the first day it rings)
+            clock.Utc = U(2026, 11, 28, 14, 5);
+            var p = e.AddAlarm(new AlarmSpec { Hour = 18, Minute = 0, EveryDays = 3, Label = "Plants" });
+            Ok(p.From == "2026-11-28" && T.Utc(p.NextTicks) == U(2026, 11, 28, 18, 0) && p.DaysText == "Every 3 days" && p.Repeats, "every 3 days: starts today (18:00 is still to come)");
+            var q = e.AddAlarm(new AlarmSpec { Hour = 9, Minute = 0, EveryDays = 2 });
+            Ok(q.From == "2026-11-29" && T.Utc(q.NextTicks) == U(2026, 11, 29, 9, 0), "every 2 days: 09:00 has gone today -> starts tomorrow");
+            var rings = new List<DateTime>();
+            for (var at = U(2026, 11, 28, 18, 0); at < U(2026, 12, 12, 0, 0); at = at.AddHours(1)) { clock.Utc = at; if (e.Tick().Any(x => x.ItemId == p.Id)) rings.Add(at); }
+            Ok(rings.SequenceEqual(new[] { U(2026, 11, 28, 18, 0), U(2026, 12, 1, 18, 0), U(2026, 12, 4, 18, 0), U(2026, 12, 7, 18, 0), U(2026, 12, 10, 18, 0) }), "every 3 days: rings 28 Nov, 1, 4, 7, 10 Dec (" + rings.Count + " rings)");
+            // across the spring DST change: stays 07:00 on the clock, still 3 days apart
+            var dc = new FakeClock(U(2026, 3, 26, 12, 0), London); var de = Engine(dc);
+            var dst = de.AddAlarm(new AlarmSpec { Hour = 7, Minute = 0, EveryDays = 3 });
+            Ok(dst.From == "2026-03-27" && Schedule.Next(dst, U(2026, 3, 27, 8, 0), London) == U(2026, 3, 30, 6, 0), "every 3 days: across the DST change it's 07:00 BST three days later (06:00 UTC)");
+            // asleep for a week: rings once, then carries on from the right day
+            clock.Utc = U(2026, 12, 12, 0, 0); e.Tick(); var nextBefore = T.Utc(p.NextTicks);
+            Ok(nextBefore == U(2026, 12, 13, 18, 0), "every 3 days: the next after 10 Dec is 13 Dec");
+            clock.Utc = U(2026, 12, 20, 12, 0); f = e.Tick();
+            Ok(f.Count(x => x.ItemId == p.Id) == 1 && f.First(x => x.ItemId == p.Id).Missed && T.Utc(p.NextTicks) == U(2026, 12, 22, 18, 0), "every 3 days: missed while asleep rings once, then 22 Dec (still on the 3-day beat)");
+            var fx = new ClockData { Alarms = new List<Alarm> { new Alarm { Id = "a1", EveryDays = 1, From = "2026-01-01" }, new Alarm { Id = "a2", EveryDays = 9999 }, new Alarm { Id = "a3", Sound = "kazoo" } } }; fx.Fix();
+            Ok(fx.Alarms[0].EveryDays == 0 && fx.Alarms[0].From == null && fx.Alarms[1].EveryDays == Alarm.MaxEveryDays && fx.Alarms[2].Sound == null, "load: bad every-N / sound values are fixed");
+
+            // quick +5 / +10 / +15
+            var qc = new FakeClock(U(2026, 11, 28, 14, 5), London); var qe = Engine(qc); bool ext;
+            var n1 = qe.Quick(5, out ext);
+            Ok(!ext && n1.Running && Near(n1.Remaining(qc.UtcNow), 300, 1e-6) && qe.D.Timers.Count == 1, "quick: +5 with no timer running = a new 5 minute timer");
+            qe.AddTimer(1200, "Long", true); qc.AdvanceSeconds(60);
+            var n2 = qe.Quick(10, out ext);
+            Ok(ext && n2.Id == n1.Id && Near(n1.Remaining(qc.UtcNow), 840, 1e-6) && qe.D.Timers.Count == 2, "quick: +10 goes on the timer that ends next");
+            qc.AdvanceSeconds(840); qe.Tick(); Ok(qe.RingingNow().Count == 1, "quick: that timer rings");
+            var n3 = qe.Quick(15, out ext);
+            Ok(ext && n3.Id == n1.Id && n1.Running && Near(n1.Remaining(qc.UtcNow), 900, 1e-6) && qe.RingingNow().Count == 0, "quick: +15 on a ringing timer runs it again for 15 min and stops the ringing");
+            Ok(qe.PlusMinutes(n1.Id, 5) && Near(n1.Remaining(qc.UtcNow), 1200, 1e-6) && !qe.PlusMinutes(n1.Id, 0), "plus: +N minutes on a timer (0 refused)");
+        }
+
+        // ---------------- 1.2: gentle wake, the per-alarm sound and the preview (never a sound in tests)
+        static void GentleWake()
+        {
+            var s = new ClockSettings(); s.Fix();
+            var ramp = Tones.Ramp(s, Tones.Bell, 80);
+            var peaks = ramp.Select(Tones.Peak).ToList();
+            Ok(ramp.Count == 8 && peaks.Zip(peaks.Skip(1), (x, y) => y > x).All(b => b), "gentle wake: 8 steps (30 s / 4 s), each louder than the last");
+            Ok(Near(peaks[0], Tones.Peak(Tones.Make(Tones.Bell, 12)), peaks.Last() * 0.02) && Near(peaks.Last(), Tones.Peak(Tones.Make(Tones.Bell, 80)), peaks.Last() * 0.01), "gentle wake: from 15% up to the full volume");
+            Ok(Tones.Ramp(s, Tones.Silent, 80) == null && Tones.Ramp(s, null, 0) == null, "gentle wake: silent stays silent");
+            Ok(!new Alarm().Ramp && !new AlarmSpec().Ramp, "gentle wake: off by default");
+
+            var clock = new FakeClock(U(2026, 11, 28, 20, 0), London); var rec = new RecordingNotifier();
+            var c = new Controller(false, clock, rec, new ClockData());
+            bool gaming = false; var one = Monitors.Parse("\\\\.\\DISPLAY1 0 0 2560 1440 primary");
+            c.GamingNow = () => gaming; c.MonitorsNow = () => one; c.GameMonitorNow = m => m[0]; c.ToastsWork = () => false;
+            var a = c.E.AddAlarm(new AlarmSpec { Hour = 20, Minute = 1, Days = Alarm.Every, Sound = Tones.Bell, Ramp = true });
+            clock.Utc = U(2026, 11, 28, 20, 1); lock (c.Gate) c.E.Tick();
+            var r = c.Routes.Last();
+            Ok(r.Ramp && rec.LastSeries != null && rec.LastSeries.Count == 8 && rec.LastSeries[0] < rec.LastSeries[7] && rec.LastRepeats == 15, "gentle wake: outside games the alarm's sound builds up (recorded, not played)");
+            Ok(rec.LastPeak == Tones.Peak(Tones.Make(Tones.Bell, c.S.Volume)), "gentle wake: it ends at the alarm volume, with the alarm's own sound");
+            c.Dismiss(null); gaming = true;
+            clock.Utc = U(2026, 11, 29, 20, 1); lock (c.Gate) c.E.Tick();
+            Ok(!c.Routes.Last().Ramp && rec.LastSeries == null && rec.LastRepeats == 1, "gentle wake: never in a game - one short sound as always");
+            c.Dismiss(null); gaming = false;
+            var plain = c.E.AddAlarm(new AlarmSpec { Hour = 20, Minute = 5, Sound = Tones.Beep }); c.S.Sound = Tones.Silent;
+            clock.Utc = U(2026, 11, 29, 20, 5); var before = rec.Sounds; lock (c.Gate) c.E.Tick();
+            Ok(rec.Sounds == before + 1 && rec.LastSeries == null && rec.LastPeak == Tones.Peak(Tones.Make(Tones.Beep, c.S.Volume)), "alarm sound: its own sound plays even when the default is Silent");
+            c.Dismiss(null); c.S.Sound = Tones.Chime; c.E.SetAlarmOn(a, false);
+            c.E.SetAlarmSound(plain.Id, Tones.Silent); c.E.SetAlarmOn(plain, true); clock.Utc = U(2026, 11, 30, 20, 5); before = rec.Sounds; lock (c.Gate) c.E.Tick();
+            Ok(rec.Sounds == before && !c.Routes.Last().Sound, "alarm sound: an alarm set to Silent rings without a sound");
+            c.Dismiss(null);
+            before = rec.Sounds; var pv = c.Previews;
+            Ok(!c.Preview(Tones.Bell, 80) && !c.Preview(null, 80) && c.Previews == pv + 2 && rec.Sounds == before, "preview: a no-op in tests (asked for twice, nothing played)");
+        }
+
+        // ---------------- 1.2: pipe commands, the tray's quick items and status.json for Hallow Overlay
+        static void PipeAndOverlay12()
+        {
+            var clock = new FakeClock(U(2026, 11, 28, 14, 5), London); var rec = new RecordingNotifier();
+            var c = new Controller(false, clock, rec, new ClockData());
+            Func<string, string> C = c.Command;
+            var q = C("quick 5"); Ok(Regex.IsMatch(q, "^ok \\{\"id\":\"t\\d+\",\"extended\":false,\"seconds\":300\\}$"), "pipe: quick 5 with no timer -> a new timer: " + q);
+            var tid = Regex.Match(q, "\"(t\\d+)\"").Groups[1].Value;
+            q = C("quick 10"); Ok(q.Contains("\"extended\":true") && q.Contains("\"seconds\":900") && c.E.D.Timers.Count == 1, "pipe: quick 10 -> +10 min on that timer: " + q);
+            Ok(C("quick").StartsWith("error ") && C("quick 0").StartsWith("error ") && C("quick lots").StartsWith("error "), "pipe: quick needs minutes");
+            Ok(C("plus " + tid + " 5") == "ok" && Near(c.E.Timer(tid).Remaining(clock.UtcNow), 1200, 1e-6) && C("plus " + tid + " zero").StartsWith("error "), "pipe: plus <id> 5");
+            Ok(C("plus " + tid) == "ok" && Near(c.E.Timer(tid).Remaining(clock.UtcNow), 1260, 1e-6), "pipe: plus <id> is still +1 min");
+            Ok(C("rename " + tid + " Lasagne") == "ok" && c.E.Timer(tid).Label == "Lasagne", "pipe: rename a timer");
+            var a = c.E.AddAlarm(7, 0, Alarm.Weekdays, "Work", null);
+            Ok(C("rename " + a.Id + " Office") == "ok" && a.Label == "Office" && T.Utc(a.NextTicks) == U(2026, 11, 30, 7, 0), "pipe: rename an alarm (its schedule stays)");
+            var rr = C("remind 30 stretch"); var rid = Regex.Match(rr, "\"(r\\d+)\"").Groups[1].Value;
+            Ok(C("rename " + rid + " stretch your legs") == "ok" && c.E.ReminderById(rid).Text == "stretch your legs" && C("rename " + rid).StartsWith("error "), "pipe: rename a reminder's words (blank refused)");
+            Ok(C("rename x9 hello").StartsWith("error no such"), "pipe: rename an unknown id");
+            var sk = C("skip " + a.Id); Ok(sk == "ok {\"next\":\"2026-12-01T07:00:00\"}", "pipe: skip -> next is Tuesday: " + sk);
+            Ok(C("skip " + a.Id).StartsWith("error ") && C("unskip " + a.Id) == "ok {\"next\":\"2026-11-30T07:00:00\"}", "pipe: skip twice refused; unskip puts Monday back");
+            var du = C("duplicate " + a.Id); Ok(Regex.IsMatch(du, "^ok \\{\"id\":\"a\\d+\"\\}$") && c.E.D.Alarms.Count == 2, "pipe: duplicate -> " + du);
+            Ok(C("sound " + a.Id + " bell") == "ok" && a.Sound == Tones.Bell && C("sound " + a.Id + " default") == "ok" && a.Sound == null && C("sound " + a.Id + " kazoo").StartsWith("error use sound") && C("sound a999 bell") == "error no such alarm", "pipe: sound <id> <tone|default>");
+            c.E.SetAlarmSound(a.Id, Tones.Soft); c.E.SkipNext(a.Id);
+            var list = C("list");
+            Ok(list.Contains("\"sound\":\"soft\"") && list.Contains("\"ramp\":false") && list.Contains("\"everyDays\":0") && list.Contains("\"skipping\":\"2026-11-30T07:00:00\""), "pipe: list has each alarm's sound, gentle wake, every-N and skip");
+            // the tray / Hub menu: quick items
+            var menu = C("menu");
+            Ok(menu.Contains("\"quick5\"") && menu.Contains("\"quick10\"") && menu.Contains("\"quick15\"") && menu.Contains("+5 min on the next timer"), "menu: +5 / +10 / +15 (on the next timer while one runs)");
+            Ok(C("invoke quick15") == "ok" && Near(c.E.Timer(tid).Remaining(clock.UtcNow), 2160, 1e-6), "invoke quick15: +15 min on the running timer");
+            Ok(C("invoke quickX").StartsWith("error "), "invoke: a bad quick id");
+            // status.json for Hallow Overlay: numbers only, a countdown it can run between writes
+            var st = c.StatusJson();
+            var endMs = ClockEngine.UnixMs(T.Utc(c.E.Timer(tid).EndTicks));
+            Ok(st.Contains("\"nextTimerSeconds\":2160") && st.Contains("\"nextTimerEndsUnixMs\":" + endMs) && st.Contains("\"nextTimerTotalSeconds\":") && st.Contains("\"timersPaused\":0") && st.Contains("\"ringingTimers\":0"), "status: the next timer's end (Unix ms) and length for Hallow Overlay -> " + st);
+            Ok(endMs == (long)(U(2026, 11, 28, 14, 41) - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds, "status: nextTimerEndsUnixMs is UTC (14:41:00)");
+            Ok(st.Contains("\"nextAlarmUnixMs\":") && !st.Contains("Lasagne") && !st.Contains("Office") && !st.Contains("stretch") && Regex.Matches(st, "\":\"").Count <= 4, "status: still no labels, still only app / version / updated / look as strings");
+            c.E.Pause(tid); st = c.StatusJson();
+            Ok(st.Contains("\"nextTimerEndsUnixMs\":null") && st.Contains("\"timersPaused\":1") && st.Contains("\"nextTimerSeconds\":null"), "status: a paused timer isn't counted down (Overlay hides the line)");
+            c.E.Resume(tid); clock.Utc = T.Utc(c.E.Timer(tid).EndTicks); lock (c.Gate) c.E.Tick(); st = c.StatusJson();
+            Ok(st.Contains("\"ringingTimers\":1") && st.Contains("\"ringing\":2"), "status: a ringing timer is counted apart from the reminder ringing with it (Overlay can say \"time's up\")");
+            Ok(Regex.IsMatch(C("ping"), "\"version\":\"1.2\""), "pipe: ping says 1.2");
+        }
+
+        // ---------------- 1.2: the editors draw in dark and light, full width and narrow
+        static void EditorPages()
+        {
+            Snap.On = true;
+            foreach (var light in new[] { false, true })
+            {
+                Look.IsLight = light; Accent.Hex = Accent.Own; Program.LoadTheme(Application.Current);
+                var c = Snaps.Seeded(); var mw = new MainWindow(c);
+                var targets = new[] { Tuple.Create("alarms", c.E.D.Alarms[0].Id), Tuple.Create("alarms", c.E.D.Alarms.First(x => x.EveryDays >= 2).Id), Tuple.Create("timers", c.E.D.Timers[1].Id), Tuple.Create("reminders", c.E.D.Reminders[0].Id) };
+                foreach (var tg in targets)
+                    foreach (var w in new[] { 1000.0, mw.MinWidth })
+                    {
+                        mw.Go(tg.Item1); mw.Edit(tg.Item2);
+                        var file = Path.Combine(Dir, "edit-" + tg.Item2 + "-" + w + (light ? "-light" : "-dark") + ".png");
+                        bool ok = true; string err = null;
+                        try { Snap.Save(mw, file, w, 0); } catch (Exception e) { ok = false; err = e.Message; }
+                        Ok(ok && mw.Editing == tg.Item2 && File.Exists(file) && new FileInfo(file).Length > 5000, "page: the " + tg.Item1 + " editor (" + tg.Item2 + ") draws at " + w + " px in " + (light ? "light" : "dark") + (err != null ? " (" + err + ")" : ""));
+                    }
+                mw.Go("timers"); Ok(mw.Editing == null, "page: going to another page closes the editor");
+                mw.Edit(c.E.D.Alarms[0].Id); mw.StopEditing(); Ok(mw.Editing == null, "page: cancel closes the editor, nothing changed");
+                Ok(c.Previews == 0, "page: drawing the sound picker plays nothing");
+                mw.CloseForReal();
+            }
+            Look.IsLight = false; Snap.On = false;
+            Ok(Icons.Has("pen") && Icons.Has("ellipsis") && Icons.Has("clone") && Icons.Has("forward-step") && Icons.Has("volume-low") && Icons.ForLabel("Edit") == "pen" && Icons.ForLabel("More") == "ellipsis", "icons: edit / more / duplicate / skip / preview");
         }
 
         static void Cleanup()

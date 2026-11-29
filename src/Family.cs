@@ -1,7 +1,7 @@
 // Hallow Clock - the Hallow family link (v1): a named pipe other Hallow apps talk to ("HallowFamily.Clock.<user>"),
 // "HallowClock.exe --cmd <line>" for scripts, and status.json for apps that only read. Only this Windows user can open the pipe,
 // never over the network. status.json has counts only - never a timer label, alarm label or reminder text.
-//   ping                                -> ok {"app":"Clock","version":"1.1","look":"dark"}
+//   ping                                -> ok {"app":"Clock","version":"1.2","look":"dark"}
 //   status                              -> ok <the same JSON as status.json: counts and states only>
 //   open [timers|alarms|stopwatch|reminders|clocks|settings]  -> ok
 //   timer <minutes> [label]             -> ok {"id":"t3","seconds":600}       starts a new timer (minutes may be 2.5)
@@ -10,7 +10,13 @@
 //   stopwatch start|stop|lap|reset      -> ok {"running":true,"ms":12345,"laps":2}
 //   list                                -> ok {"timers":[...],"alarms":[...],"reminders":[...],"stopwatch":{...},"ringing":[...]}
 //                                          (labels ARE in list - the pipe is this user's only; Hallow Remote shows them on your phone)
-//   pause|resume|cancel|plus <id>       -> ok          a timer by id ("plus" = +1 minute)
+//   pause|resume|cancel|plus <id>       -> ok          a timer by id ("plus" = +1 minute; 1.2: "plus <id> 5" = +5 minutes)
+//   quick <minutes>                     -> ok {"id":"t3","extended":true,"seconds":540}   1.2: more time on the ringing / next timer,
+//                                          or a new timer when none runs (the tray's "+5 / +10 / +15")
+//   rename <id> <name>                  -> ok          1.2: a timer's or alarm's name, or a reminder's words (same id)
+//   skip|unskip <alarm id>              -> ok {"next":"..."}   1.2: skip the next ring of a repeating alarm / put it back
+//   duplicate <alarm id>                -> ok {"id":"a7"}      1.2: a copy just below it
+//   sound <alarm id> <tone|default>     -> ok          1.2: chime|bell|beep|digital|soft|rise|custom|silent|default
 //   dismiss [id] / snooze [id]          -> ok {"dismissed":1}   what's ringing now (all, or one)
 //   menu / invoke <id>                  -> Hallow Hub's one tray icon (same format as Mixer / Clips / Net)
 //   quit                                -> ok (then exits; timers and alarms are saved and carry on next start)

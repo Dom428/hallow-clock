@@ -1,6 +1,7 @@
 // Hallow Clock - the window: Timers (presets, custom, pause / resume / +1 min), Alarms (once or by weekday, any time zone, snooze),
 // Stopwatch (laps), Reminders ("in 20 min stretch", "at 9pm call mum", "tomorrow 8:00 bins"), World clocks and Settings.
-// Anything ringing shows at the top of every page with Snooze / Dismiss.
+// Anything ringing shows at the top of every page with Snooze / Dismiss. 1.2: edit in place (rename a timer; an alarm's time, days,
+// name, zone, sound and gentle wake; a reminder's words and time), the per-alarm sound picker with Preview, duplicate / skip next.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -24,8 +25,19 @@ namespace HallowClock
         readonly List<Action> live = new List<Action>();   // updated twice a second without rebuilding the page
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         // what's typed into the forms survives a redraw
-        string newTimerText = "", newTimerLabel = "", alarmTime = "07:00", alarmLabel = "", remindText = "", alarmZone = null, clockZone = null; int alarmDays = Alarm.Weekdays;
+        string newTimerText = "", newTimerLabel = "", remindText = "", clockZone = null;
         public string FormMessage;   // a line under a form ("Couldn't read that time")
+        // 1.2 edit in place: the open editor ("t3" = rename that timer, "a2" = edit that alarm, "r5" = edit that reminder; null = none)
+        // and what's typed in it (also survives a redraw)
+        public string Editing { get { return editing; } }
+        string editing, editMessage, editName = "", editWhen = "";
+        readonly AlarmDraft newAlarm = new AlarmDraft(); AlarmDraft editAlarm;
+        public class AlarmDraft
+        {
+            public string Time = "07:00", Label = "", Zone, Sound; public int Days = Alarm.Weekdays, Every; public bool Ramp;
+            public static AlarmDraft Of(Alarm a) { return new AlarmDraft { Time = a.Hour.ToString("00") + ":" + a.Minute.ToString("00"), Label = a.Label ?? "", Zone = a.Zone, Sound = a.Sound, Days = a.Days, Every = a.EveryDays, Ramp = a.Ramp }; }
+            public AlarmSpec Spec(int h, int m) { return new AlarmSpec { Hour = h, Minute = m, Days = Days, EveryDays = Every, Label = Label, Zone = Zone, Sound = Sound, Ramp = Ramp }; }
+        }
 
         public MainWindow(Controller controller)
         {
@@ -38,7 +50,21 @@ namespace HallowClock
         }
         public void Rebuild() { Background = Ui.Res("Bg"); Foreground = Ui.Res("Text"); Content = Build(); Refresh(); }
         public void CloseForReal() { closingForReal = true; Close(); }
-        public void Go(string page) { if (Controller.PageIds.Contains(page)) { if (page != Page) FormMessage = null; Page = page; } Refresh(); }
+        public void Go(string page) { if (Controller.PageIds.Contains(page)) { if (page != Page) { FormMessage = null; editing = null; editMessage = null; } Page = page; } Refresh(); }
+        // 1.2: open the editor for a timer (rename), an alarm or a reminder, in its own card / row
+        public void Edit(string id)
+        {
+            editing = null; editMessage = null;
+            lock (c.Gate)
+            {
+                var t = E.Timer(id); var a = E.AlarmById(id); var r = E.ReminderById(id);
+                if (t != null) { editing = t.Id; editName = t.Label ?? ""; }
+                else if (a != null) { editing = a.Id; editAlarm = AlarmDraft.Of(a); }
+                else if (r != null) { editing = r.Id; editName = r.Text ?? ""; editWhen = ""; }
+            }
+            Refresh();
+        }
+        public void StopEditing() { editing = null; editMessage = null; Refresh(); }
 
         // twice a second while visible: the countdowns move; the page is redrawn only when something changed shape
         public void Tick()
@@ -49,8 +75,11 @@ namespace HallowClock
         }
         string Shape()
         {
-            return string.Join(",", E.D.Timers.Select(t => t.Id + t.State)) + "|" + string.Join(",", E.RingingNow().Select(a => a.Id)) + "|" + E.D.Reminders.Count + "|" +
-                string.Join(",", E.D.Alarms.Select(a => a.Id + a.On + a.NextTicks + a.SnoozeTicks)) + "|" + E.Watch.Running + E.Watch.Laps.Count + "|" + E.LocalNow.ToString("yyyyMMddHHmm", Inv) + Look.IsLight;
+            // 1.2: names, sounds, skips and reminder edits (also over the pipe) and the open editor change the shape too
+            return string.Join(",", E.D.Timers.Select(t => t.Id + t.State + t.Label)) + "|" + string.Join(",", E.RingingNow().Select(a => a.Id)) + "|" +
+                string.Join(",", E.D.Reminders.Select(r => r.Id + r.DueTicks + r.Text)) + "|" +
+                string.Join(",", E.D.Alarms.Select(a => a.Id + a.On + a.NextTicks + a.SnoozeTicks + a.SkipTicks + a.Label + a.Sound + a.Ramp + a.EveryDays)) + "|" + E.Watch.Running + E.Watch.Laps.Count + "|" +
+                E.LocalNow.ToString("yyyyMMddHHmm", Inv) + Look.IsLight + "|" + editing;
         }
 
         FrameworkElement Build()
@@ -249,22 +278,44 @@ namespace HallowClock
         }
         FrameworkElement TimerCard(ClockTimer t)
         {
-            var id = t.Id;
+            var id = t.Id; bool renaming = editing == id;
             var d = new DockPanel();
             var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            if (t.Running) btns.Children.Add(Btn("Pause", "Pause this timer", () => { lock (c.Gate) E.Pause(id); Refresh(); }, false));
+            TextBox nameBox = null; Action saveName = null;
+            if (renaming)
+            {
+                // 1.2 rename in place: the countdown carries on; Enter saves, Esc cancels
+                nameBox = Field(editName, 220, "A name, e.g. Pizza (blank = called by its length)"); nameBox.Margin = new Thickness(0);
+                nameBox.TextChanged += (s, e) => editName = nameBox.Text;
+                saveName = () => { lock (c.Gate) E.RenameTimer(id, editName); editing = null; Refresh(); };
+                nameBox.KeyDown += (s, e) => { if (e.Key == Key.Enter) saveName(); else if (e.Key == Key.Escape) StopEditing(); };
+                var nb = nameBox; nameBox.Loaded += (s, e) => { if (!Snap.On) { nb.Focus(); nb.SelectAll(); } };
+                var sv = Btn("Save", "Save the new name", saveName, false); sv.Style = Ui.St("Btn"); btns.Children.Add(sv);
+                btns.Children.Add(Btn("Cancel", "Keep the old name", StopEditing, false));
+            }
+            else if (t.Running) btns.Children.Add(Btn("Pause", "Pause this timer", () => { lock (c.Gate) E.Pause(id); Refresh(); }, false));
             else if (t.State == TimerStates.Done) btns.Children.Add(Btn("Restart", "Run it again from the start", () => { lock (c.Gate) E.Resume(id); c.Dismiss(id); Refresh(); }, false));
             else btns.Children.Add(Btn(t.State == TimerStates.Paused ? "Resume" : "Start", null, () => { lock (c.Gate) E.Resume(id); Refresh(); }, false));   // v1.1: the form's Start is the one accent
-            btns.Children.Add(Btn("+1 min", "One more minute", () => { lock (c.Gate) E.PlusMinute(id); c.Dismiss(id); Refresh(); }, false));
-            btns.Children.Add(Btn("Reset", "Back to the start (stopped)", () => { lock (c.Gate) E.ResetTimer(id); c.Dismiss(id); Refresh(); }, false));
-            var x = Ui.IconBtn("x", "Remove this timer", () => { lock (c.Gate) E.Cancel(id); c.Dismiss(id); Refresh(); }); btns.Children.Add(x);
+            if (!renaming)
+            {
+                btns.Children.Add(Btn("+1 min", "One more minute", () => { lock (c.Gate) E.PlusMinute(id); c.Dismiss(id); Refresh(); }, false));
+                btns.Children.Add(Btn("Reset", "Back to the start (stopped)", () => { lock (c.Gate) E.ResetTimer(id); c.Dismiss(id); Refresh(); }, false));
+                btns.Children.Add(Ui.IconBtn("Rename", "Rename this timer (it keeps running)", () => Edit(id)));
+                var x = Ui.IconBtn("x", "Remove this timer", () => { lock (c.Gate) E.Cancel(id); c.Dismiss(id); Refresh(); }); btns.Children.Add(x);
+            }
             DockPanel.SetDock(btns, Dock.Right); d.Children.Add(btns);
             var left = new StackPanel();
             var top = new DockPanel { Margin = new Thickness(0, 0, 12, 0) };
             var time = new TextBlock { FontSize = 30, FontWeight = FontWeights.SemiBold, MinWidth = 120, Foreground = t.State == TimerStates.Done ? Accent.Brush : Ui.Res("Text") };
             DockPanel.SetDock(time, Dock.Left); top.Children.Add(time);
             var name = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) };
-            name.Children.Add(new TextBlock { Text = string.IsNullOrWhiteSpace(t.Label) ? "Timer" : t.Label, FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+            if (nameBox != null) { nameBox.HorizontalAlignment = HorizontalAlignment.Left; nameBox.Margin = new Thickness(0, 0, 0, 3); name.Children.Add(nameBox); }
+            else
+            {
+                var nt = new TextBlock { Text = string.IsNullOrWhiteSpace(t.Label) ? "Timer" : t.Label, FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = "Double-click to rename" };
+                nt.MouseLeftButtonDown += (s, e) => { if (e.ClickCount == 2) Edit(id); };
+                name.Children.Add(nt);
+            }
             var state = new TextBlock { FontSize = 11.5, Foreground = Ui.Res("Muted"), TextTrimming = TextTrimming.CharacterEllipsis };
             name.Children.Add(state); top.Children.Add(name);
             left.Children.Add(top);
@@ -286,39 +337,91 @@ namespace HallowClock
         static readonly string[] DayShort = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
         void AlarmsPage(StackPanel sp)
         {
-            H1("Alarms", "Once, or on the days you pick. They're saved, survive restarts, and ring after sleep (with a note if they were missed).", sp);
+            H1("Alarms", "Once, on the days you pick or every few days. They're saved, survive restarts, and ring after sleep (with a note if they were missed).", sp);
             var card = new StackPanel();
             card.Children.Add(Ui.Label("NEW ALARM"));
-            var row = new WrapPanel();
-            var tm = Field(alarmTime, 90, "07:30, 7:30 am, 19:05"); tm.TextChanged += (s, e) => alarmTime = tm.Text;
-            var lab = Field(alarmLabel, 200, "A name, e.g. Gym (optional)"); lab.TextChanged += (s, e) => alarmLabel = lab.Text;
-            row.Children.Add(Labeled("Time", tm)); row.Children.Add(Labeled("Name (optional)", lab));
-            var zone = ZoneCombo(alarmZone, true, 230); zone.SelectionChanged += (s, e) => { var it = zone.SelectedItem as ComboBoxItem; alarmZone = it == null ? null : it.Tag as string; };
-            row.Children.Add(Labeled("Time zone", zone));
-            card.Children.Add(row);
-            var days = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
-            for (int i = 1; i <= 7; i++)
-            {
-                var dIdx = i % 7;
-                var chip = new ToggleButton { Content = DayShort[dIdx], Style = Ui.St("Pill"), IsChecked = (alarmDays & (1 << dIdx)) != 0, Margin = new Thickness(0, 0, 6, 0), Padding = new Thickness(11, 5, 11, 5) };
-                chip.Click += (s, e) => { if (chip.IsChecked == true) alarmDays |= 1 << dIdx; else alarmDays &= ~(1 << dIdx); };
-                days.Children.Add(chip);
-            }
-            var once = new TextBlock { Text = "None picked = once", FontSize = 11.5, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
-            days.Children.Add(once);
-            card.Children.Add(days);
             Action add = () =>
             {
-                int h, m; if (!Entry.ClockTime(alarmTime, out h, out m)) { Say("Couldn't read that time - try 07:30 or 7:30 pm."); return; }
-                lock (c.Gate) E.AddAlarm(h, m, alarmDays, alarmLabel, alarmZone); alarmLabel = ""; Say(null);
+                int h, m; if (!Entry.ClockTime(newAlarm.Time, out h, out m)) { Say("Couldn't read that time - try 07:30 or 7:30 pm."); return; }
+                lock (c.Gate) E.AddAlarm(newAlarm.Spec(h, m)); newAlarm.Label = ""; Say(null);
             };
-            tm.KeyDown += (s, e) => { if (e.Key == Key.Enter) add(); };
-            var go = Btn("Add alarm", null, add, true); go.HorizontalAlignment = HorizontalAlignment.Left; card.Children.Add(go);
+            AlarmForm(card, newAlarm, add, null);
+            var go = Btn("Add alarm", null, add, true); go.HorizontalAlignment = HorizontalAlignment.Left; go.Margin = new Thickness(0, 4, 0, 0); card.Children.Add(go);
             if (FormMessage != null) card.Children.Add(Note(FormMessage, "triangle-exclamation", true));
             sp.Children.Add(Ui.Card(card));
 
             if (E.D.Alarms.Count == 0) { sp.Children.Add(Note("No alarms yet.", "circle-info", false)); return; }
-            foreach (var a in E.D.Alarms.OrderBy(x => x.Hour * 60 + x.Minute).ToList()) sp.Children.Add(AlarmCard(a));
+            foreach (var a in E.D.Alarms.OrderBy(x => x.Hour * 60 + x.Minute).ToList()) sp.Children.Add(editing == a.Id && editAlarm != null ? AlarmEditor(a) : AlarmCard(a));
+        }
+        // 1.2: the alarm form, the same for a new alarm and for editing one - time, name, zone, repeat (days or every N days),
+        // the alarm's own sound with a preview, and gentle wake
+        static readonly int[] EveryChoices = { 2, 3, 4, 5, 6, 7, 10, 14, 21, 28, 30 };
+        void AlarmForm(StackPanel card, AlarmDraft d, Action submit, Action cancel)
+        {
+            var row = new WrapPanel();
+            var tm = Field(d.Time, 90, "07:30, 7:30 am, 19:05"); tm.TextChanged += (s, e) => d.Time = tm.Text;
+            var lab = Field(d.Label, 200, "A name, e.g. Gym (optional)"); lab.TextChanged += (s, e) => d.Label = lab.Text;
+            KeyEventHandler keys = (s, e) => { if (e.Key == Key.Enter) submit(); else if (e.Key == Key.Escape && cancel != null) cancel(); };
+            tm.KeyDown += keys; lab.KeyDown += keys;
+            row.Children.Add(Labeled("Time", tm)); row.Children.Add(Labeled("Name (optional)", lab));
+            var zone = ZoneCombo(d.Zone, true, 230); zone.SelectionChanged += (s, e) => { var it = zone.SelectedItem as ComboBoxItem; d.Zone = it == null ? null : it.Tag as string; };
+            row.Children.Add(Labeled("Time zone", zone));
+            card.Children.Add(row);
+
+            var rep = new WrapPanel();
+            var every = new List<Tuple<string, string>> { Tuple.Create("0", "On the days picked") };
+            foreach (var n in EveryChoices.Concat(d.Every >= 2 && !EveryChoices.Contains(d.Every) ? new[] { d.Every } : new int[0])) every.Add(Tuple.Create(n.ToString(Inv), "Every " + n + " days"));
+            var ec = Combo(every, d.Every.ToString(Inv), v => { d.Every = int.Parse(v, Inv); Refresh(); }, 170); ec.Margin = new Thickness(0, 0, 12, 6); ec.VerticalAlignment = VerticalAlignment.Center;
+            rep.Children.Add(ec);
+            if (d.Every < 2)
+            {
+                for (int i = 1; i <= 7; i++)
+                {
+                    var dIdx = i % 7;
+                    var chip = new ToggleButton { Content = DayShort[dIdx], Style = Ui.St("Pill"), IsChecked = (d.Days & (1 << dIdx)) != 0, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(11, 5, 11, 5) };
+                    chip.Click += (s, e) => { if (chip.IsChecked == true) d.Days |= 1 << dIdx; else d.Days &= ~(1 << dIdx); };
+                    rep.Children.Add(chip);
+                }
+                rep.Children.Add(new TextBlock { Text = "None picked = once", FontSize = 11.5, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 6) });
+            }
+            else rep.Children.Add(new TextBlock { Text = "Counted from the first day it rings (today if that time is still to come).", FontSize = 11.5, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) });
+            card.Children.Add(Labeled("Repeat", rep));
+
+            var snd = new WrapPanel();
+            var sc = Combo(SoundChoices(), d.Sound ?? "", v => d.Sound = v == "" ? null : v, 190); sc.Margin = new Thickness(0, 0, 8, 6); sc.VerticalAlignment = VerticalAlignment.Center;
+            snd.Children.Add(sc);
+            var pv = Btn("Preview", "Hear this sound at your alarm volume", () => c.Preview(d.Sound, S.Volume), false); pv.Margin = new Thickness(0, 0, 16, 6); snd.Children.Add(pv);
+            var ramp = Ui.Switch("Gentle wake - starts quiet, full volume after " + Tones.RampSeconds + " s", d.Ramp, on => d.Ramp = on);
+            ramp.ToolTip = "Outside games only - in a game it's always one short sound"; ramp.Margin = new Thickness(0, 0, 0, 6); ramp.VerticalAlignment = VerticalAlignment.Center;
+            snd.Children.Add(ramp);
+            card.Children.Add(Labeled("Sound", snd));
+        }
+        List<Tuple<string, string>> SoundChoices()
+        {
+            var l = new List<Tuple<string, string>> { Tuple.Create("", "Default (" + Tones.Label(S.Sound) + ")") };
+            foreach (var x in Tones.Builtin) l.Add(Tuple.Create(x, Tones.Label(x)));
+            if (!string.IsNullOrEmpty(S.CustomWav)) l.Add(Tuple.Create(Tones.Custom, Tones.Label(Tones.Custom)));
+            l.Add(Tuple.Create(Tones.Silent, Tones.Label(Tones.Silent)));
+            return l;
+        }
+        // 1.2: an alarm edited in its own card - same id and place; Save takes effect for the next ring
+        FrameworkElement AlarmEditor(Alarm a)
+        {
+            var id = a.Id;
+            var card = new StackPanel();
+            card.Children.Add(Ui.Label("EDIT ALARM"));
+            Action save = () =>
+            {
+                int h, m; if (!Entry.ClockTime(editAlarm.Time, out h, out m)) { editMessage = "Couldn't read that time - try 07:30 or 7:30 pm."; Refresh(); return; }
+                lock (c.Gate) E.EditAlarm(id, editAlarm.Spec(h, m)); editing = null; editMessage = null; Refresh();
+            };
+            AlarmForm(card, editAlarm, save, StopEditing);
+            var btns = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+            var sv = Btn("Save", "Save - takes effect for the next ring", save, false); sv.Style = Ui.St("Btn"); btns.Children.Add(sv);
+            btns.Children.Add(Btn("Cancel", "Keep it as it was", StopEditing, false));
+            card.Children.Add(btns);
+            if (editMessage != null) card.Children.Add(Note(editMessage, "triangle-exclamation", true));
+            return Ui.Card(card);
         }
         FrameworkElement AlarmCard(Alarm a)
         {
@@ -327,7 +430,21 @@ namespace HallowClock
             var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             var sw = Ui.Switch("", a.On, on => { lock (c.Gate) E.SetAlarmOn(a, on); Refresh(); }); sw.ToolTip = a.On ? "On" : "Off"; sw.Margin = new Thickness(0, 0, 10, 0);
             right.Children.Add(sw);
-            right.Children.Add(Ui.IconBtn("x", "Delete this alarm", () => { lock (c.Gate) E.Cancel(id); c.Dismiss(id); Refresh(); }));
+            right.Children.Add(Ui.IconBtn("Edit", "Edit this alarm", () => Edit(id)));
+            // 1.2: the rarer actions in one More menu (Delete is here now, instead of its own x)
+            var more = Ui.IconBtn("More", "More", null);
+            more.Click += (s, e) =>
+            {
+                var menu = new ContextMenu { PlacementTarget = more, Placement = PlacementMode.Bottom };
+                Action<string, string, Action> item = (label, icon, act) => { var mi = new MenuItem { Header = label, Icon = Icons.Make(icon, 13, Ui.Res("Text")) }; mi.Click += (s2, e2) => act(); menu.Items.Add(mi); };
+                item("Edit", "pen", () => Edit(id));
+                item("Duplicate", "clone", () => { lock (c.Gate) E.DuplicateAlarm(id); Refresh(); });
+                if (a.SkipTicks > 0) item("Don't skip " + When(T.Utc(a.SkipTicks)), "rotate-left", () => { lock (c.Gate) E.Unskip(id); Refresh(); });
+                else if (a.Repeats && a.On && a.NextTicks > 0) item("Skip " + When(T.Utc(a.NextTicks)), "forward-step", () => { lock (c.Gate) E.SkipNext(id); Refresh(); });
+                item("Delete", "trash-can", () => { lock (c.Gate) E.Cancel(id); c.Dismiss(id); Refresh(); });
+                menu.IsOpen = true;
+            };
+            right.Children.Add(more);
             DockPanel.SetDock(right, Dock.Right); d.Children.Add(right);
             var top = new DockPanel { Margin = new Thickness(0, 0, 12, 0) };
             var big = new TextBlock { Text = T.Clock(new DateTime(2000, 1, 1, a.Hour, a.Minute, 0), S.Use24h), FontSize = 30, FontWeight = FontWeights.SemiBold, MinWidth = 120, Foreground = a.On ? Ui.Res("Text") : Ui.Res("Muted") };
@@ -337,13 +454,14 @@ namespace HallowClock
             var next = new TextBlock { FontSize = 11.5, Foreground = Ui.Res("Muted"), TextWrapping = TextWrapping.Wrap };
             info.Children.Add(next); top.Children.Add(info);
             d.Children.Add(top);
+            var extra = (a.Sound != null ? "  ·  " + Tones.Label(a.Sound) : "") + (a.Ramp ? "  ·  Gentle wake" : "");   // 1.2
             Action u = () =>
             {
                 var zone = string.IsNullOrEmpty(a.Zone) ? "" : "  ·  " + Schedule.City(E.ZoneOf(a)) + " time";
-                if (a.SnoozeTicks > 0) next.Text = "Snoozed until " + When(T.Utc(a.SnoozeTicks)) + zone;
-                else if (!a.On) next.Text = "Off" + zone;
-                else if (a.NextTicks > 0) next.Text = "Next: " + When(T.Utc(a.NextTicks)) + (string.IsNullOrEmpty(a.Zone) ? "" : " here") + " (" + In(T.Utc(a.NextTicks) - E.Now) + ")" + (string.IsNullOrEmpty(a.Zone) ? "" : "  ·  " + T.Clock(new DateTime(2000, 1, 1, a.Hour, a.Minute, 0), S.Use24h) + " in " + Schedule.City(E.ZoneOf(a)));
-                else next.Text = zone.TrimStart(' ', '·');
+                if (a.SnoozeTicks > 0) next.Text = "Snoozed until " + When(T.Utc(a.SnoozeTicks)) + zone + extra;
+                else if (!a.On) next.Text = "Off" + zone + extra;
+                else if (a.NextTicks > 0) next.Text = (a.SkipTicks > 0 ? "Skipping " + When(T.Utc(a.SkipTicks)) + "  ·  then " : "Next: ") + When(T.Utc(a.NextTicks)) + (string.IsNullOrEmpty(a.Zone) ? "" : " here") + " (" + In(T.Utc(a.NextTicks) - E.Now) + ")" + (string.IsNullOrEmpty(a.Zone) ? "" : "  ·  " + T.Clock(new DateTime(2000, 1, 1, a.Hour, a.Minute, 0), S.Use24h) + " in " + Schedule.City(E.ZoneOf(a))) + extra;
+                else next.Text = (zone + extra).TrimStart(' ', '·');
             };
             u(); live.Add(u);
             return Ui.Card(d);
@@ -435,8 +553,10 @@ namespace HallowClock
             foreach (var r in E.D.Reminders.OrderBy(x => x.DueTicks).ToList())
             {
                 var id = r.Id;
+                if (editing == id) { list.Children.Add(ReminderEditor(r)); continue; }
                 var d = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
                 var x = Ui.IconBtn("x", "Remove", () => { lock (c.Gate) E.Cancel(id); Refresh(); }); DockPanel.SetDock(x, Dock.Right); d.Children.Add(x);
+                var ed = Ui.IconBtn("Edit", "Change the words or the time", () => Edit(id)); DockPanel.SetDock(ed, Dock.Right); d.Children.Add(ed);
                 var when = new TextBlock { FontSize = 11.5, Foreground = Ui.Res("Muted"), Width = 230, VerticalAlignment = VerticalAlignment.Center };
                 var due = T.Utc(r.DueTicks);
                 Action u = () => when.Text = When(due) + "  (" + In(due - E.Now) + ")"; u(); live.Add(u);
@@ -447,6 +567,41 @@ namespace HallowClock
             sp.Children.Add(Ui.Card(list));
         }
         string WhenLocal(DateTime local) { return When(Schedule.ToUtc(local, E.Clock.Zone)); }
+        // 1.2: a reminder edited in its row - new words and / or a new time said the usual way (blank = keep it)
+        FrameworkElement ReminderEditor(Reminder r)
+        {
+            var id = r.Id; var due = T.Utc(r.DueTicks);
+            var ed = new StackPanel { Margin = new Thickness(0, 6, 0, 8) };
+            var row = new WrapPanel();
+            var words = Field(editName, 280, "What to remind you about"); words.TextChanged += (s, e) => editName = words.Text;
+            var when = Field(editWhen, 190, "at 9pm  ·  tomorrow 8:00  ·  in 20 min  ·  friday 6pm (blank = keep the time)");
+            var preview = new TextBlock { FontSize = 11.5, Margin = new Thickness(2, 0, 0, 6), TextWrapping = TextWrapping.Wrap };
+            Action show = () =>
+            {
+                if (string.IsNullOrWhiteSpace(editWhen)) { preview.Text = "Rings " + When(due) + " (blank time = unchanged)"; preview.Foreground = Ui.Res("Muted"); return; }
+                var p = Remind.Parse(editWhen, E.LocalNow);
+                if (p.Ok) { preview.Text = "→ " + WhenLocal(p.Due); preview.Foreground = Accent.Brush; }
+                else { preview.Text = p.Error; preview.Foreground = Pal.B("#FFB060"); }
+            };
+            when.TextChanged += (s, e) => { editWhen = when.Text; show(); };
+            Action save = () =>
+            {
+                string err; bool ok; lock (c.Gate) ok = E.EditReminder(id, editName, editWhen, out err);
+                if (!ok) { editMessage = err; Refresh(); return; }
+                editing = null; editMessage = null; Refresh();
+            };
+            KeyEventHandler keys = (s, e) => { if (e.Key == Key.Enter) save(); else if (e.Key == Key.Escape) StopEditing(); };
+            words.KeyDown += keys; when.KeyDown += keys;
+            var wb = words; words.Loaded += (s, e) => { if (!Snap.On) { wb.Focus(); wb.SelectAll(); } };
+            row.Children.Add(Labeled("Words", words)); row.Children.Add(Labeled("New time (optional)", when));
+            var btns = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 17, 0, 8) };
+            var sv = Btn("Save", "Save the changes", save, false); sv.Style = Ui.St("Btn"); btns.Children.Add(sv);
+            btns.Children.Add(Btn("Cancel", "Keep it as it was", StopEditing, false));
+            row.Children.Add(btns);
+            ed.Children.Add(row); ed.Children.Add(preview); show();
+            if (editMessage != null) ed.Children.Add(Note(editMessage, "triangle-exclamation", true));
+            return new Border { Background = Ui.Res("PanelHi"), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 12, 4), Margin = new Thickness(-12, 2, -12, 2), Child = ed };
+        }
 
         // ---------------- World clocks
         void ClocksPage(StackPanel sp)
@@ -535,7 +690,7 @@ namespace HallowClock
             var tones = Tones.Builtin.Concat(new[] { Tones.Custom, Tones.Silent }).Select(x => Tuple.Create(x, Tones.Label(x)));
             var pick = new StackPanel { Orientation = Orientation.Horizontal };
             pick.Children.Add(Combo(tones, S.Sound, v => { S.Sound = v; if (v == Tones.Custom && string.IsNullOrEmpty(S.CustomWav)) PickWav(); Save(); Refresh(); }, 170));
-            pick.Children.Add(Btn("Play", "Hear it at this volume", () => { if (!Snap.On && !Paths.TestMode) c.N.Play(Tones.For(S, null, S.Volume), 1); }, false));
+            pick.Children.Add(Btn("Play", "Hear it at this volume", () => c.Preview(null, S.Volume), false));   // 1.2: never a sound in tests or snaps
             snd.Children.Add(SettingRow("Alert sound", "Made on this PC (nothing downloaded), or a .wav of your own.", pick));
             if (S.Sound == Tones.Custom)
             {

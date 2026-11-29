@@ -203,16 +203,29 @@ namespace HallowClock
             }
         }
         public void Hide(string alertId) { foreach (var w in live.Where(x => x.Id == alertId || alertId == null).ToList()) w.Close(); }
-        public void Play(byte[] wav, int repeats)
+        public void Play(byte[] wav, int repeats) { if (wav != null) PlaySeries(new[] { wav }, repeats); }
+        // 1.2: repeat i plays wavs[i] (gentle wake: each a little louder), then the last one for the rest of the repeats
+        public void PlaySeries(IList<byte[]> wavs, int repeats)
         {
-            if (wav == null || Paths.TestMode || Snap.On) return;
+            if (wavs == null || wavs.Count == 0 || wavs.Any(w => w == null) || Paths.TestMode || Snap.On) return;
             StopSound();
-            try { player = new System.Media.SoundPlayer(new MemoryStream(wav)); player.Load(); player.Play(); } catch { return; }
-            left = repeats - 1;
+            try { player = new System.Media.SoundPlayer(new MemoryStream(wavs[0])); player.Load(); player.Play(); } catch { return; }
+            left = repeats - 1; int n = 0;
             if (left > 0)
             {
                 repeat = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Router.RepeatEverySeconds) };
-                repeat.Tick += (s, e) => { if (left-- <= 0 || player == null) { StopSound(); return; } try { player.Stop(); player.Play(); } catch { } };
+                repeat.Tick += (s, e) =>
+                {
+                    if (left-- <= 0 || player == null) { StopSound(); return; }
+                    n++;
+                    try
+                    {
+                        player.Stop();
+                        if (n < wavs.Count) { player.Dispose(); player = new System.Media.SoundPlayer(new MemoryStream(wavs[n])); player.Load(); }
+                        player.Play();
+                    }
+                    catch { }
+                };
                 repeat.Start();
             }
         }

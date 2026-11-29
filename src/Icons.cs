@@ -22,6 +22,9 @@ namespace HallowClock
             { "Reset", "rotate-left" }, { "x", "xmark" }, { "Add alarm", "plus" }, { "Add", "plus" }, { "Stop", "circle-stop" }, { "Lap", "flag-checkered" },
             { "Dismiss", "check" }, { "Play", "volume-high" }, { "Choose .wav", "folder-open" }, { "Check for updates", "arrows-rotate" }, { "Updating...", "spinner" },
             { "Crash reports", "folder-open" }, { "Quit", "power-off" }, { "Close", "xmark" }, { "OK", "check" }, { "Cancel", "xmark" }, { "Save", "floppy-disk" },
+            // 1.2
+            { "Edit", "pen" }, { "Rename", "pen" }, { "More", "ellipsis" }, { "Duplicate", "clone" }, { "Skip next", "forward-step" }, { "Don't skip", "rotate-left" },
+            { "Preview", "volume-low" }, { "Delete", "trash-can" },
         };
         static readonly string[][] Prefixes = { new[] { "Update", "download" }, new[] { "Snooze", "bell-slash" } };
         public static string ForLabel(string label)

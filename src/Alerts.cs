@@ -20,7 +20,8 @@ namespace HallowClock
     {
         public Way Way; public Mon Monitor; public string Corner;
         public bool Sound; public int Volume; public int Repeats;   // Repeats = how many times the sound plays (1 = once)
-        public override string ToString() { return Way + (Monitor != null ? " on " + Monitor.Device : "") + (Corner != null ? " " + Corner : "") + (Sound ? " sound x" + Repeats + " @" + Volume : " silent"); }
+        public bool Ramp;                                            // 1.2 gentle wake: the repeats build up to Volume (never in a game)
+        public override string ToString() { return Way + (Monitor != null ? " on " + Monitor.Device : "") + (Corner != null ? " " + Corner : "") + (Sound ? " sound x" + Repeats + " @" + Volume + (Ramp ? " ramp" : "") : " silent"); }
     }
 
     public static class Router
@@ -52,6 +53,7 @@ namespace HallowClock
         void Show(Alert a, Route r);
         void Hide(string alertId);
         void Play(byte[] wav, int repeats);
+        void PlaySeries(IList<byte[]> wavs, int repeats);   // 1.2 gentle wake: repeat i plays wavs[i] (the last one from then on)
         void StopSound();
     }
     public class RecordingNotifier : INotifier
@@ -63,7 +65,13 @@ namespace HallowClock
         void Add(string s) { lock (Log) Log.Add(s); var e = Echo; if (e != null) try { e(s); } catch { } }
         public void Show(Alert a, Route r) { lock (Shown) Shown.Add(Tuple.Create(a, r)); Add("show " + a.Kind + " " + r); }
         public void Hide(string id) { Add("hide " + id); }
-        public void Play(byte[] wav, int repeats) { Sounds++; LastRepeats = repeats; LastPeak = Tones.Peak(wav); Add("sound x" + repeats + " peak " + LastPeak); }
+        public void Play(byte[] wav, int repeats) { Sounds++; LastRepeats = repeats; LastPeak = Tones.Peak(wav); LastSeries = null; Add("sound x" + repeats + " peak " + LastPeak); }
+        public List<int> LastSeries;   // the peaks of a gentle-wake series
+        public void PlaySeries(IList<byte[]> wavs, int repeats)
+        {
+            Sounds++; LastRepeats = repeats; LastSeries = wavs.Select(Tones.Peak).ToList(); LastPeak = LastSeries.Count > 0 ? LastSeries[LastSeries.Count - 1] : 0;
+            Add("sound ramp x" + repeats + " peaks " + string.Join(",", LastSeries));
+        }
         public void StopSound() { Stops++; Add("stop sound"); }
     }
 
@@ -265,6 +273,17 @@ namespace HallowClock
                 tone = Chime;
             }
             return Make(tone, volume);
+        }
+        // 1.2 gentle wake: one play per repeat (every Router.RepeatEverySeconds) from 15% up to the full volume over RampSeconds.
+        // null = silent.
+        public const int RampSeconds = 30;
+        public static List<byte[]> Ramp(ClockSettings s, string alarmSound, int volume)
+        {
+            if (For(s, alarmSound, volume) == null) return null;
+            int steps = Math.Max(2, (int)Math.Ceiling(RampSeconds / (double)Router.RepeatEverySeconds));
+            var l = new List<byte[]>();
+            for (int i = 0; i < steps; i++) l.Add(For(s, alarmSound, Math.Max(1, (int)Math.Round(volume * (0.15 + 0.85 * i / (steps - 1.0))))));
+            return l;
         }
     }
 }
