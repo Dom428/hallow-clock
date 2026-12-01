@@ -59,6 +59,10 @@ namespace HallowClock.Tests
                 CrashScrub();
                 Pages();
                 EditorPages();
+                Pomodoro13();
+                RemotePush13();
+                Hotkeys13();
+                Pages13();
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }
             Family.Stopping = true;
@@ -756,6 +760,183 @@ namespace HallowClock.Tests
             }
             Look.IsLight = false; Snap.On = false;
             Ok(Icons.Has("pen") && Icons.Has("ellipsis") && Icons.Has("clone") && Icons.Has("forward-step") && Icons.Has("volume-low") && Icons.ForLabel("Edit") == "pen" && Icons.ForLabel("More") == "ellipsis", "icons: edit / more / duplicate / skip / preview");
+        }
+
+        // ---------------- 1.3: the pomodoro (built on timers; fake clock)
+        static void Pomodoro13()
+        {
+            var clock = new FakeClock(U(2026, 11, 30, 9, 0), London); var e = Engine(clock);
+            e.S.PomoFocus = 25; e.S.PomoShort = 5; e.S.PomoLong = 15; e.S.PomoRounds = 2;
+            Ok(!e.Pomodoro.On && e.StatusNumbers()["pomodoroOn"].Equals(false), "pomodoro: off until started");
+            var t = e.StartPomodoro();
+            Ok(e.Pomodoro.On && t.Running && t.Label == "Focus 1 of 2" && Near(t.Remaining(clock.UtcNow), 1500, 1e-6) && e.D.Timers.Count == 1, "pomodoro: start = a running 25 min timer called \"Focus 1 of 2\"");
+            clock.AdvanceSeconds(1500); var f = e.Tick();
+            var b1 = e.Timer(e.Pomodoro.TimerId);
+            Ok(f.Count == 1 && f[0].Kind == Kinds.Timer && f[0].Title == "Focus 1 of 2 done" && f[0].Text == "Short break - 5 min, started", "pomodoro: focus ends -> rings \"Focus 1 of 2 done\" / \"Short break - 5 min, started\": " + (f.Count > 0 ? f[0].Title + " / " + f[0].Text : "none"));
+            Ok(b1 != null && b1.Running && b1.Label == "Short break" && Near(b1.Remaining(clock.UtcNow), 300, 1e-6) && e.D.Timers.Count == 1 && e.Timer(t.Id) == null, "pomodoro: the short break replaces the focus timer (one timer, 5 min, running)");
+            Ok(e.Pomodoro.Break && (bool)e.StatusNumbers()["pomodoroBreak"] && (int)e.StatusNumbers()["pomodoroRound"] == 1, "pomodoro: status says break, round 1");
+            clock.AdvanceSeconds(300); f = e.Tick(); var t2 = e.Timer(e.Pomodoro.TimerId);
+            Ok(f.Count == 1 && f[0].Title == "Short break done" && t2.Label == "Focus 2 of 2" && t2.Running && Near(t2.TotalSec, 1500, 1e-6), "pomodoro: the break ends -> focus round 2");
+            clock.AdvanceSeconds(1500); f = e.Tick(); var lb = e.Timer(e.Pomodoro.TimerId);
+            Ok(f.Count == 1 && lb.Label == "Long break" && Near(lb.TotalSec, 900, 1e-6) && e.Pomodoro.Phase == Phases.Long, "pomodoro: after the last round -> the 15 min long break");
+            clock.AdvanceSeconds(900); f = e.Tick();
+            Ok(f.Count == 1 && e.Timer(e.Pomodoro.TimerId).Label == "Focus 1 of 2" && e.Pomodoro.Round == 1, "pomodoro: after the long break -> round 1 again");
+            // Next part (skip), and pause works on its timer like on any other
+            var cur = e.Timer(e.Pomodoro.TimerId); e.Pause(cur.Id); clock.AdvanceSeconds(3000);
+            Ok(e.Tick().Count == 0 && cur.State == TimerStates.Paused, "pomodoro: its timer pauses like any timer (nothing rings while paused)");
+            var sk = e.NextPomodoro(true);
+            Ok(sk.Label == "Short break" && sk.Running && e.D.Timers.Count == 1, "pomodoro: Next part skips to the break");
+            // not starting by itself
+            e.S.PomoAuto = false; clock.AdvanceSeconds(300); f = e.Tick(); var w = e.Timer(e.Pomodoro.TimerId);
+            Ok(f.Count == 1 && f[0].Text == "Focus 2 of 2 next - press Start" && w.State == TimerStates.Idle && w.Label == "Focus 2 of 2", "pomodoro: auto off -> the next part waits for Start");
+            clock.AdvanceSeconds(5000); Ok(e.Tick().Count == 0, "pomodoro: ...and doesn't ring while it waits");
+            // other timers are left alone
+            var pizza = e.AddTimer(600, "Pizza", true); clock.AdvanceSeconds(600); f = e.Tick();
+            Ok(f.Count == 1 && f[0].Title == "Pizza" && e.Pomodoro.On && e.Timer(e.Pomodoro.TimerId).State == TimerStates.Idle, "pomodoro: an ordinary timer still rings as before, the pomodoro untouched");
+            // stop / remove its timer
+            var pid = e.Pomodoro.TimerId;
+            Ok(e.StopPomodoro() && !e.Pomodoro.On && e.Timer(pid) == null && e.Timer(pizza.Id) != null && !e.StopPomodoro(), "pomodoro: Stop removes only its own timer");
+            e.StartPomodoro(); Ok(e.Cancel(e.Pomodoro.TimerId) && !e.Pomodoro.On, "pomodoro: removing its timer (x) stops it");
+            // saved and loaded; an older clock.json (no Pomodoro) loads as off
+            e.StartPomodoro(); e.NextPomodoro(true);
+            var file = Path.Combine(Dir, "pomo.json"); e.D.SaveTo(file); var back = ClockData.LoadFrom(file);
+            Ok(back.Pomodoro.On && back.Pomodoro.Phase == Phases.Short && back.Pomodoro.TimerId == e.Pomodoro.TimerId && back.Timers.Any(x => x.Id == back.Pomodoro.TimerId), "pomodoro: survives a restart");
+            File.WriteAllText(file, "{\"Timers\":[],\"Alarms\":[],\"Reminders\":[],\"NextId\":4}");
+            var old = ClockData.LoadFrom(file);
+            Ok(old.Pomodoro != null && !old.Pomodoro.On && old.Pomodoro.Phase == Phases.Focus, "pomodoro: a 1.2 clock.json loads with it off");
+            File.WriteAllText(file, "{\"Timers\":[],\"Pomodoro\":{\"On\":true,\"Phase\":\"short\",\"Round\":2,\"TimerId\":\"t99\"}}");
+            Ok(!ClockData.LoadFrom(file).Pomodoro.On, "pomodoro: a pomodoro whose timer is gone loads as off");
+            File.Delete(file);
+            // settings: 1.2 settings files get the 1.3 defaults; nonsense is clamped
+            var sf = Path.Combine(Dir, "settings.json");
+            File.WriteAllText(sf, "{\"Sound\":\"bell\",\"Volume\":55}");
+            var s12 = ClockSettings.Load();
+            Ok(s12.Volume == 55 && s12.TellRemote && s12.PomoFocus == 25 && s12.PomoShort == 5 && s12.PomoLong == 15 && s12.PomoRounds == 4 && s12.PomoAuto && !s12.Hotkeys && s12.HotkeyDismiss == "D" && s12.HotkeySnooze == "S", "settings: a 1.2 file loads with the 1.3 defaults (Tell Remote on, 25/5/15 x4, hotkeys OFF)");
+            File.WriteAllText(sf, "{\"PomoFocus\":0,\"PomoShort\":999,\"PomoRounds\":-3,\"HotkeyDismiss\":\"Q\",\"HotkeySnooze\":\"D\",\"Hotkeys\":true}");
+            var bad = ClockSettings.Load();
+            Ok(bad.PomoFocus == 1 && bad.PomoShort == 60 && bad.PomoRounds == 1 && bad.HotkeyDismiss == "D" && bad.HotkeySnooze == "S", "settings: pomodoro numbers clamped; an unknown key -> D; never the same combo twice");
+            File.Delete(sf);
+            // the pipe and the menu
+            var c = new Controller(false, new FakeClock(U(2026, 11, 30, 9, 0), London), new RecordingNotifier(), new ClockData());
+            c.RemotePush = l => null;
+            Func<string, string> C = c.Command;
+            Ok(C("pomodoro").StartsWith("ok {\"on\":false") && C("pomodoro next").StartsWith("error ") && C("pomodoro stop").StartsWith("error ") && C("pomodoro dance").StartsWith("error use pomodoro"), "pipe: pomodoro status / next and stop while off / a bad word");
+            var ps = C("pomodoro start");
+            Ok(ps.StartsWith("ok {\"on\":true,\"phase\":\"focus\",\"round\":1,\"rounds\":4,\"id\":\"t") && ps.Contains("\"seconds\":1500"), "pipe: pomodoro start -> " + ps);
+            Ok(C("pomodoro next").Contains("\"phase\":\"short\"") && C("list").Contains("\"pomodoro\":{\"on\":true,\"phase\":\"short\""), "pipe: pomodoro next; list has the pomodoro");
+            var st = c.StatusJson();
+            Ok(st.Contains("\"pomodoroOn\":true") && st.Contains("\"pomodoroRound\":1") && st.Contains("\"pomodoroBreak\":true") && st.Contains("\"pomodoroRounds\":4") && Regex.Matches(st, "\":\"").Count <= 4, "status: pomodoroOn / Round / Rounds / Break - numbers and yes / no only");
+            var menu = C("menu");
+            Ok(menu.Contains("\"pomodoro\"") && menu.Contains("Stop the pomodoro") && C("invoke pomodoro") == "ok" && !c.E.Pomodoro.On && C("menu").Contains("Start a pomodoro") && C("invoke pomodoro") == "ok" && c.E.Pomodoro.On, "menu: Start a pomodoro / Stop the pomodoro (tray and Hallow Hub's icon)");
+            Ok(C("pomodoro stop").Contains("\"on\":false") && c.E.D.Timers.Count == 0, "pipe: pomodoro stop");
+        }
+
+        // ---------------- 1.3: something rings -> one line to Hallow Remote (a recording stand-in; never the real Remote)
+        static void RemotePush13()
+        {
+            Ok(Family.PipeName("Remote") == "HallowFamily.Remote." + Environment.UserName + ".test" && Family.PipeName("Hub").EndsWith(".test"), "pipe: in test mode the other apps' pipes are the family's .test ones (never the real Remote / Hub)");
+            var clock = new FakeClock(U(2026, 11, 30, 9, 0), London); var rec = new RecordingNotifier();
+            var c = new Controller(false, clock, rec, new ClockData());
+            var sent = new List<string>(); c.RemotePush = l => { lock (sent) sent.Add(l); return "ok {\"phones\":1}"; };
+            Func<int, bool> wait = n => { for (int i = 0; i < 100; i++) { lock (sent) if (sent.Count >= n) return true; Thread.Sleep(20); } return false; };
+            c.E.AddReminder(clock.UtcNow.AddMinutes(1), "Stretch your secret legs"); clock.AdvanceSeconds(60); lock (c.Gate) c.E.Tick();
+            Ok(wait(1), "remote: a ring sends one line to Hallow Remote");
+            string line; lock (sent) line = sent[0];
+            Ok(line.StartsWith("clock-ring {") && line.Contains("\"kind\":\"reminder\"") && line.Contains("\"title\":\"Reminder\"") && line.Contains("\"text\":\"Stretch your secret legs\"") && line.Contains("\"missed\":false"), "remote: clock-ring {kind, title, text, missed} -> " + line);
+            Ok(line.IndexOf('\n') < 0 && Controller.RemoteLine(new Alert { Kind = Kinds.Timer, Title = "a\nb", Text = "x" }).IndexOf('\n') < 0, "remote: always one line");
+            for (int i = 0; i < 50 && c.LastPush == null; i++) Thread.Sleep(20);
+            Ok(c.LastPush == "ok", "remote: the reply is noted (ok)");
+            var log = Path.Combine(Dir, "notice.log"); var logText = File.Exists(log) ? File.ReadAllText(log) : "";
+            Ok(!logText.Contains("secret") && !logText.Contains("Stretch"), "remote: the reminder's words never go into the log");
+            // missed while asleep: the note goes along
+            c.E.AddAlarm(9, 5, 0, "Work", null); clock.AdvanceSeconds(3600); lock (c.Gate) { c.E.Resumed(); c.E.Tick(); }
+            Ok(wait(2), "remote: a missed alarm is sent too");
+            lock (sent) line = sent[1];
+            Ok(line.Contains("\"kind\":\"alarm\"") && line.Contains("\"missed\":true") && line.Contains("Missed at 09:05"), "remote: ...with missed and its note -> " + line);
+            // switched off in Settings: nothing is sent
+            c.S.TellRemote = false; c.E.AddTimer(30, "Tea", true); clock.AdvanceSeconds(30); lock (c.Gate) c.E.Tick(); Thread.Sleep(300);
+            lock (sent) Ok(sent.Count == 2, "remote: Tell Hallow Remote off -> nothing sent");
+            // Remote not running / refusing: the alert still shows as usual
+            c.S.TellRemote = true; c.LastPush = null; c.RemotePush = l => null;
+            int shown = rec.Shown.Count; c.E.AddTimer(30, "Eggs", true); clock.AdvanceSeconds(30); lock (c.Gate) c.E.Tick();
+            for (int i = 0; i < 50 && c.LastPush == null; i++) Thread.Sleep(20);
+            Ok(rec.Shown.Count == shown + 1 && c.LastPush == "not running", "remote: Hallow Remote not running -> the alert shows as always (noted: not running)");
+            c.LastPush = null; c.RemotePush = l => "error Notices on the phone are off"; c.E.AddTimer(30, "Rice", true); clock.AdvanceSeconds(30); lock (c.Gate) c.E.Tick();
+            for (int i = 0; i < 50 && c.LastPush == null; i++) Thread.Sleep(20);
+            Ok(c.LastPush == "error", "remote: Remote refusing (its switches) -> noted as error, nothing else");
+            Ok(c.StatusJson().Contains("\"tellRemote\":true"), "status: tellRemote");
+            // --snap never sends
+            var snap = new Controller(true, new FakeClock(U(2026, 11, 30, 9, 0), London), new RecordingNotifier(), new ClockData());
+            int snapSent = 0; snap.RemotePush = l => { snapSent++; return "ok"; };
+            snap.E.AddTimer(30, "x", true); ((FakeClock)snap.E.Clock).AdvanceSeconds(30); snap.E.Tick(); Thread.Sleep(200);
+            Ok(snapSent == 0, "remote: --snap never sends anything");
+        }
+
+        // ---------------- 1.3: hotkeys while gaming - a recording stand-in only, never a real RegisterHotKey
+        static void Hotkeys13()
+        {
+            Ok(!new ClockSettings().Hotkeys, "hotkeys: off by default");
+            Ok(GameKeys.Mods == (GameKeys.ModCtrl | GameKeys.ModAlt | GameKeys.ModShift) && GameKeys.Keys.All(k => GameKeys.Vk(k) != 0) && GameKeys.Vk("D") == 0x44 && GameKeys.Vk("F10") == 0x79 && GameKeys.Vk("") == 0, "hotkeys: always Ctrl+Alt+Shift + a listed key (D = 0x44, F10 = 0x79)");
+            Ok(GameKeys.Text("D") == "Ctrl+Alt+Shift+D" && GameKeys.Text("") == "Off" && GameKeys.Valid("f9", "D") == "F9" && GameKeys.Valid("Q", "D") == "D" && GameKeys.Valid("", "D") == "", "hotkeys: names and the key check");
+            var clock = new FakeClock(U(2026, 11, 30, 20, 0), London); var rec = new RecordingNotifier();
+            var c = new Controller(false, clock, rec, new ClockData()); c.RemotePush = l => null;
+            c.ApplyKeys();
+            Ok(c.FakeKeys == null && !c.Keys.On, "hotkeys: switch off -> nothing registered (not even a stand-in window)");
+            c.S.Hotkeys = true; c.ApplyKeys();
+            var fk = c.FakeKeys;
+            Ok(fk != null && fk.Live.Count == 2 && fk.Live[GameKeys.DismissId] == 0x44 && fk.Live[GameKeys.SnoozeId] == 0x53 && fk.Log.All(l => !l.StartsWith("register ") || l.Contains(" " + (GameKeys.Mods | GameKeys.ModNoRepeat) + " ")), "hotkeys: on -> Ctrl+Alt+Shift+D and +S (no auto-repeat), on the stand-in");
+            Ok(c.StatusJson().Contains("\"hotkeys\":true") && c.Keys.Registered.SequenceEqual(new[] { "Ctrl+Alt+Shift+D", "Ctrl+Alt+Shift+S" }), "status: hotkeys true");
+            // pressing them while something rings (the game case: a banner on one monitor)
+            c.GamingNow = () => true;
+            c.E.AddTimer(60, "Tea", true); clock.AdvanceSeconds(60); lock (c.Gate) c.E.Tick();
+            Ok(c.E.RingingNow().Count == 1 && rec.Shown.Last().Item2.Way == Way.Banner, "hotkeys: something rings during a game (the banner)");
+            fk.Press(GameKeys.SnoozeId);
+            Ok(c.E.RingingNow().Count == 0 && c.KeyAnswers == 1 && c.E.D.Timers[0].Running && Near(c.E.D.Timers[0].Remaining(clock.UtcNow), c.S.SnoozeMinutes * 60, 1e-6), "hotkeys: the snooze combo snoozes it (rings again in " + c.S.SnoozeMinutes + " min)");
+            clock.AdvanceSeconds(c.S.SnoozeMinutes * 60); lock (c.Gate) c.E.Tick();
+            fk.Press(GameKeys.DismissId);
+            Ok(c.E.RingingNow().Count == 0 && c.KeyAnswers == 2 && rec.Log.Count(l => l.StartsWith("hide ")) >= 2, "hotkeys: the dismiss combo dismisses (the banner goes)");
+            fk.Press(GameKeys.DismissId);
+            Ok(c.KeyAnswers == 2, "hotkeys: nothing ringing -> a press does nothing");
+            // another app has the combo: said in words, the other one still works
+            c.S.HotkeySnooze = "F10"; fk.TakenVks.Add(GameKeys.Vk("F10")); var prob = c.Keys.Apply(c.S);
+            Ok(prob != null && prob.Contains("Ctrl+Alt+Shift+F10") && prob.Contains("another app") && fk.Live.ContainsKey(GameKeys.DismissId) && !fk.Live.ContainsKey(GameKeys.SnoozeId), "hotkeys: a combo another app holds -> \"" + prob + "\"; dismiss still registered");
+            c.S.HotkeySnooze = "X"; Ok(c.Keys.Apply(c.S) == null && fk.Live[GameKeys.SnoozeId] == 0x58, "hotkeys: another key -> registered");
+            c.S.HotkeyDismiss = ""; c.Keys.Apply(c.S); Ok(!fk.Live.ContainsKey(GameKeys.DismissId) && fk.Live.ContainsKey(GameKeys.SnoozeId), "hotkeys: one set to Off is unregistered");
+            c.S.Hotkeys = false; c.ApplyKeys();
+            Ok(fk.Live.Count == 0 && !c.Keys.On && c.StatusJson().Contains("\"hotkeys\":false"), "hotkeys: switch off -> everything unregistered at once");
+            c.S.Hotkeys = true; c.S.HotkeyDismiss = "D"; c.ApplyKeys(); c.Keys.Off();
+            Ok(fk.Live.Count == 0, "hotkeys: quitting unregisters them");
+            // --snap: never
+            var snap = new Controller(true, new FakeClock(U(2026, 11, 30, 20, 0), London), new RecordingNotifier(), new ClockData()); snap.S.Hotkeys = true; snap.ApplyKeys();
+            Ok(snap.FakeKeys == null && !snap.Keys.On, "hotkeys: --snap registers nothing");
+        }
+
+        // ---------------- 1.3: the pomodoro card and the new Settings cards draw in dark and light, full width and narrow
+        static void Pages13()
+        {
+            Snap.On = true;
+            foreach (var light in new[] { false, true })
+            {
+                Look.IsLight = light; Accent.Hex = Accent.Own; Program.LoadTheme(Application.Current);
+                var c = Snaps.Seeded(); var mw = new MainWindow(c);
+                Action<string, string> draw = (page, what) =>
+                {
+                    foreach (var w in new[] { 1000.0, mw.MinWidth })
+                    {
+                        mw.Go(page); var file = Path.Combine(Dir, "p13-" + what + "-" + w + (light ? "-light" : "-dark") + ".png");
+                        bool ok = true; string err = null;
+                        try { Snap.Save(mw, file, w, 0); } catch (Exception e) { ok = false; err = e.Message; }
+                        Ok(ok && File.Exists(file) && new FileInfo(file).Length > 5000, "page: " + what + " draws at " + w + " px in " + (light ? "light" : "dark") + (err != null ? " (" + err + ")" : ""));
+                    }
+                };
+                draw("timers", "pomodoro-off");
+                c.E.StartPomodoro(); draw("timers", "pomodoro-focus");
+                c.E.NextPomodoro(true); draw("timers", "pomodoro-break");
+                c.S.Hotkeys = true; c.Keys.Problem = "Ctrl+Alt+Shift+F10 is already used by another app - pick another key."; draw("settings", "settings-hotkeys");
+                Ok(c.FakeKeys == null, "page: drawing Settings with the hotkeys on registers nothing");
+                mw.CloseForReal();
+            }
+            Look.IsLight = false; Snap.On = false;
         }
 
         static void Cleanup()

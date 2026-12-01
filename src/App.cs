@@ -26,14 +26,14 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyProduct("Hallow Clock")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("Timers, alarms, stopwatch and quick reminders that work around your games")]
-[assembly: AssemblyVersion("1.2.2.0")]
-[assembly: AssemblyFileVersion("1.2.2.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 namespace HallowClock
 {
     public static class Program
     {
-        public const string Version = "1.2.2";
+        public const string Version = "1.3";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -134,6 +134,41 @@ namespace HallowClock
             }
             E.Fired += a => Deliver(a);
             E.Changed += () => dirty = true;
+            // 1.3: hotkeys - a recording stand-in in tests, test mode and --snap (never a real RegisterHotKey there)
+            Keys = new GameKeys(() => fake ? (IHotkeyHost)(FakeKeys = new FakeHotkeyHost()) : new WinHotkeyHost());
+            Keys.Pressed = what => Ui(() => KeyPressed(what));
+        }
+        // ---- 1.3: optional hotkeys while gaming (off by default)
+        public readonly GameKeys Keys;
+        public FakeHotkeyHost FakeKeys;   // tests: the stand-in (created on the first Apply that needs one)
+        public int KeyAnswers;            // tests: how many times a hotkey answered something
+        public void ApplyKeys() { if (SnapMode) return; Keys.Apply(S); WriteStatus(); }
+        void KeyPressed(string what)
+        {
+            int n = what == "snooze" ? Snooze(null) : Dismiss(null);   // what's ringing now (nothing ringing = nothing happens)
+            if (n > 0) KeyAnswers++;
+            LogLine("hotkey: " + what + " " + n);
+        }
+        // ---- 1.3: tell Hallow Remote when something rings, so your phone gets a notice (Remote's own Phone app switches decide; it
+        // isn't running = nothing). One line on the family pipe: clock-ring {"kind","title","text","missed","note"}. The words go
+        // to Remote only (this Windows user's pipe) - never into a log here.
+        // (In test mode Family.PipeName gives Remote's ".test" pipe - a test copy of Remote, never the real one.)
+        public Func<string, string> RemotePush = line => Family.Send("Remote", line, 3000);
+        public string LastPush;   // "ok" / "error ..." (first words only) / "not running" - for the tests and test mode's log
+        public static string RemoteLine(Alert a)
+        {
+            return "clock-ring " + Family.Json(new Dictionary<string, object> { { "kind", a.Kind }, { "title", a.Title }, { "text", a.Text }, { "missed", a.Missed }, { "note", a.MissedNote } });
+        }
+        void Push(Alert a)
+        {
+            if (SnapMode || !S.TellRemote) return;
+            var line = RemoteLine(a); var send = RemotePush;
+            new Thread(() =>
+            {
+                string r = null; try { r = send(line); } catch { }
+                LastPush = r == null ? "not running" : r == "ok" || r.StartsWith("ok ") ? "ok" : "error";
+                LogLine("remote: " + LastPush);
+            }) { IsBackground = true, Name = "tell Remote" }.Start();
         }
         void LogLine(string msg) { if (!Paths.TestMode) return; try { File.AppendAllText(Path.Combine(Paths.Dir, "notice.log"), DateTime.Now.ToString("HH:mm:ss") + " " + msg + Environment.NewLine); } catch { } }
 
@@ -145,6 +180,7 @@ namespace HallowClock
             overlay = new MiniOverlay(this);
             lock (Gate) E.Tick();   // anything that came due while Hallow Clock wasn't running rings now (with a note)
             Family.Serve("Clock", Command);
+            ApplyKeys();   // 1.3: only when the hotkeys switch is on
             var tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) }; tick.Tick += (s, e) => OnTick(); tick.Start();
             var look = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) }; look.Tick += (s, e) => ApplyLook(false); look.Start();
             if (!Paths.TestMode)
@@ -227,6 +263,7 @@ namespace HallowClock
             if (Tones.Valid(sound)) r.Sound = sound != Tones.Silent && r.Volume > 0 && (gaming ? S.GameSound : true);
             // 1.2 gentle wake: outside games only (in a game it's one short sound anyway)
             r.Ramp = ramp && !gaming && r.Sound && r.Repeats > 1;
+            Push(a);   // 1.3: a notice on your phone through Hallow Remote (when it runs and allows it)
             Ui(() =>
             {
                 N.Show(a, r);
@@ -469,6 +506,19 @@ namespace HallowClock
                         if (!done) return "error no such alarm";
                         Ui(Refresh); return "ok";
                     }
+                case "pomodoro":   // 1.3: pomodoro [start|stop|next|status]
+                    {
+                        if (arg != "" && arg != "start" && arg != "stop" && arg != "next" && arg != "status") return "error use pomodoro start|stop|next|status";
+                        List<Alert> before; lock (Gate) before = E.RingingNow();
+                        lock (Gate)
+                        {
+                            if (arg == "start") E.StartPomodoro();
+                            else if (arg == "stop") { if (!E.StopPomodoro()) return "error the pomodoro isn't on"; }
+                            else if (arg == "next") { if (E.NextPomodoro(true) == null) return "error the pomodoro isn't on"; }
+                        }
+                        if (arg != "" && arg != "status") { AfterAnswer(before); Ui(Refresh); }
+                        lock (Gate) return Ok(PomodoroData());
+                    }
                 case "dismiss": { var n = Dismiss(arg == "" ? null : parts[1]); return Ok(new Dictionary<string, object> { { "dismissed", n } }); }
                 case "snooze": { var n = Snooze(arg == "" ? null : parts[1]); return Ok(new Dictionary<string, object> { { "snoozed", n }, { "minutes", S.SnoozeMinutes } }); }
                 case "menu": return Ok(new Dictionary<string, object> { { "app", "Clock" }, { "items", MenuItems() } });
@@ -484,6 +534,14 @@ namespace HallowClock
             return "error unknown command";
         }
         void Refresh() { if (Main != null && Main.IsVisible) Main.Refresh(); }
+        // 1.3: the pomodoro for the pipe and list (with the gate held)
+        public Dictionary<string, object> PomodoroData()
+        {
+            var p = E.Pomodoro; var t = p.On ? E.Timer(p.TimerId) : null;
+            return new Dictionary<string, object> { { "on", p.On }, { "phase", p.On ? p.Phase : null }, { "round", p.On ? (object)p.Round : null }, { "rounds", S.PomoRounds },
+                { "id", t == null ? null : t.Id }, { "state", t == null ? null : t.State }, { "seconds", t == null ? null : (object)(int)Math.Ceiling(t.Remaining(E.Now)) },
+                { "focus", S.PomoFocus }, { "short", S.PomoShort }, { "long", S.PomoLong }, { "auto", S.PomoAuto } };
+        }
         // list: what Hallow Remote shows (labels ARE here: the pipe only answers this Windows user)
         public Dictionary<string, object> ListData()
         {
@@ -497,6 +555,7 @@ namespace HallowClock
                 { "reminders", E.D.Reminders.OrderBy(r => r.DueTicks).Select(r => (object)new Dictionary<string, object> { { "id", r.Id }, { "text", r.Text }, { "due", Family.Time(Schedule.ToLocal(T.Utc(r.DueTicks), z)) } }).ToList() },
                 { "stopwatch", new Dictionary<string, object> { { "running", E.Watch.Running }, { "ms", (long)E.Watch.ElapsedMs(now) }, { "laps", E.Watch.Laps.Count } } },
                 { "ringing", E.RingingNow().Select(a => (object)new Dictionary<string, object> { { "id", a.Id }, { "kind", a.Kind }, { "item", a.ItemId }, { "title", a.Title }, { "text", a.Text }, { "missed", a.Missed } }).ToList() },
+                { "pomodoro", PomodoroData() },   // 1.3
             };
         }
         public List<object> MenuItems()
@@ -510,6 +569,8 @@ namespace HallowClock
             bool target; lock (Gate) target = E.QuickTarget() != null;
             foreach (var q in QuickMinutes) l.Add(it("quick" + q, target ? "+" + q + " min on the next timer" : "+" + q + " min timer"));
             l.Add(it("stopwatch", watch ? "Stop the stopwatch" : "Start the stopwatch"));
+            bool pomo; lock (Gate) pomo = E.Pomodoro.On;
+            l.Add(it("pomodoro", pomo ? "Stop the pomodoro" : "Start a pomodoro"));   // 1.3
             l.Add(it("overlay", S.Overlay ? "Hide the mini overlay" : "Show the mini overlay"));
             l.Add(new Dictionary<string, object> { { "id", "-" } });
             l.Add(it("alarms", "Alarms")); l.Add(it("reminders", "Reminders")); l.Add(it("settings", "Settings"));
@@ -538,6 +599,11 @@ namespace HallowClock
                 case "dismiss": Dismiss(null); return null;
                 case "snooze": Snooze(null); return null;
                 case "stopwatch": lock (Gate) { if (E.Watch.Running) E.WatchStop(); else E.WatchStart(); } Refresh(); return null;
+                case "pomodoro":   // 1.3: start / stop
+                    {
+                        bool on; List<Alert> before; lock (Gate) { before = E.RingingNow(); on = E.Pomodoro.On; if (on) E.StopPomodoro(); else E.StartPomodoro(); }
+                        AfterAnswer(before); Flash("hourglass-half", on ? "Pomodoro stopped" : "Pomodoro started - " + S.PomoFocus + " min focus", 2.5); Refresh(); return null;
+                    }
                 case "overlay": S.Overlay = !S.Overlay; S.Save(); OverlayChanged(); return null;
                 case "alarms": case "reminders": case "settings": case "timers": case "stopwatch-page": case "clocks": OpenMain(id == "stopwatch-page" ? "stopwatch" : id); return null;
             }
@@ -551,6 +617,7 @@ namespace HallowClock
             lock (Gate) foreach (var kv in E.StatusNumbers()) d[kv.Key] = kv.Value;
             bool g = false; try { g = GamingNow(); } catch { }
             d["gaming"] = g; d["overlay"] = S.Overlay; d["trayHosted"] = hostedByHub; d["look"] = Look.IsLight ? "light" : "dark";
+            d["hotkeys"] = Keys.On; d["tellRemote"] = S.TellRemote;   // 1.3: the hotkeys are registered now; rings go to Hallow Remote
             d["lastCrash"] = Crash.Last().HasValue ? Family.Time(Crash.Last().Value) : null;
             return Family.Json(d);
         }
@@ -592,6 +659,7 @@ namespace HallowClock
             try { Family.WriteStatus(StatusJson()); } catch { }
             Family.Stopping = true;
             if (!Paths.TestMode) { try { SystemEvents.PowerModeChanged -= OnPower; SystemEvents.TimeChanged -= OnTimeChanged; } catch { } }
+            try { Keys.Off(); } catch { }   // 1.3: the hotkeys go with it
             var sn = N as ScreenNotifier; if (sn != null) sn.CloseAll();
             if (overlay != null) overlay.Close();
             if (tray != null) { tray.Visible = false; tray.Dispose(); }

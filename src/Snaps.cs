@@ -49,6 +49,14 @@ namespace HallowClock
                 edit("reminders", c.E.D.Reminders.OrderBy(r => r.DueTicks).Skip(1).First().Id, "reminder-edit");
                 c.E.Dismiss(null);
                 shot("timers", "timers-quiet");
+                // 1.3: a pomodoro running (its card + its timer) and on a break; the new Settings cards with the hotkeys on (one taken by another app)
+                Action<string, string> both = (page, name) => { shot(page, name); mw.FormMessage = null; mw.Go(page); Snap.Save(mw, Path.Combine(dir, name + "-narrow-" + look + ".png"), mw.MinWidth, 0); };
+                var pt = c.E.StartPomodoro(); pt.EndTicks = T.Utc(pt.EndTicks).AddSeconds(-(7 * 60 + 12)).Ticks;   // 7:12 into the first focus round
+                both("timers", "pomodoro");
+                c.E.NextPomodoro(true); both("timers", "pomodoro-break");
+                c.S.Hotkeys = true; c.S.HotkeySnooze = "F10"; c.Keys.Problem = GameKeys.Prefix + "F10 is already used by another app - pick another key.";
+                both("settings", "settings-13");
+                c.S.Hotkeys = false; c.S.HotkeySnooze = "S"; c.Keys.Problem = null; c.E.StopPomodoro();
                 mw.CloseForReal();
                 // the small windows, each on a stand-in for a game's screen corner
                 var ring = Ringing(c);

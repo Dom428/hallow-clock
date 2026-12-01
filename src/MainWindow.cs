@@ -79,7 +79,7 @@ namespace HallowClock
             return string.Join(",", E.D.Timers.Select(t => t.Id + t.State + t.Label)) + "|" + string.Join(",", E.RingingNow().Select(a => a.Id)) + "|" +
                 string.Join(",", E.D.Reminders.Select(r => r.Id + r.DueTicks + r.Text)) + "|" +
                 string.Join(",", E.D.Alarms.Select(a => a.Id + a.On + a.NextTicks + a.SnoozeTicks + a.SkipTicks + a.Label + a.Sound + a.Ramp + a.EveryDays)) + "|" + E.Watch.Running + E.Watch.Laps.Count + "|" +
-                E.LocalNow.ToString("yyyyMMddHHmm", Inv) + Look.IsLight + "|" + editing;
+                E.LocalNow.ToString("yyyyMMddHHmm", Inv) + Look.IsLight + "|" + editing + "|" + E.Pomodoro.On + E.Pomodoro.Phase + E.Pomodoro.Round + E.Pomodoro.TimerId;   // 1.3
         }
 
         FrameworkElement Build()
@@ -272,9 +272,37 @@ namespace HallowClock
             card.Children.Add(row);
             if (FormMessage != null) card.Children.Add(Note(FormMessage, "triangle-exclamation", true));
             sp.Children.Add(Ui.Card(card));
+            sp.Children.Add(PomodoroCard());   // 1.3
 
             if (E.D.Timers.Count == 0) { sp.Children.Add(Note("No timers yet. Pick a preset above, or ask Hallow Remote: \"timer 10 pizza\".", "circle-info", false)); return; }
             foreach (var t in E.D.Timers.OrderBy(x => x.State == TimerStates.Done ? 0 : x.Running ? 1 : 2).ThenBy(x => x.Remaining(E.Now)).ToList()) sp.Children.Add(TimerCard(t));
+        }
+        // 1.3: the pomodoro - one quiet card: what it does and Start, or where it is with Next part / Stop (its timer is in the list below)
+        FrameworkElement PomodoroCard()
+        {
+            var p = E.Pomodoro;
+            var d = new DockPanel();
+            var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            if (!p.On) btns.Children.Add(Btn("Start pomodoro", "Focus " + S.PomoFocus + " min, then a break - round after round until you stop it", () => { lock (c.Gate) E.StartPomodoro(); Refresh(); }, false));
+            else
+            {
+                btns.Children.Add(Btn("Next part", p.Break ? "End the break now and start the next focus round" : "Take the break now", () => { lock (c.Gate) E.NextPomodoro(true); Refresh(); }, false));
+                btns.Children.Add(Btn("Stop pomodoro", "Stop it (its timer goes too)", () => { lock (c.Gate) E.StopPomodoro(); Refresh(); }, false));
+            }
+            DockPanel.SetDock(btns, Dock.Right); d.Children.Add(btns);
+            var ic = Icons.Make(p.On && p.Break ? "pause" : "hourglass-half", 20, p.On ? Accent.Brush : Ui.Res("Muted")); ic.Margin = new Thickness(0, 0, 14, 0); ic.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(ic, Dock.Left); d.Children.Add(ic);
+            var txt = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+            txt.Children.Add(new TextBlock { Text = p.On ? "Pomodoro  ·  " + E.PomoLabel() : "Pomodoro", FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+            string sub;
+            if (!p.On) sub = S.PomoFocus + " min focus and " + S.PomoShort + " min breaks, a " + S.PomoLong + " min break after " + S.PomoRounds + (S.PomoRounds == 1 ? " round" : " rounds") + ". Change it in Settings.";
+            else
+            {
+                var after = p.Break ? (p.Phase == Phases.Long ? "Then focus round 1 again" : "Then focus round " + Math.Min(p.Round + 1, S.PomoRounds)) : (p.Round >= S.PomoRounds ? "Then a " + S.PomoLong + " min long break" : "Then a " + S.PomoShort + " min break");
+                sub = after + (S.PomoAuto ? " - it starts by itself." : " - press Start on its timer.");
+            }
+            txt.Children.Add(new TextBlock { Text = sub, FontSize = 11.5, Foreground = Ui.Res("Muted"), TextWrapping = TextWrapping.Wrap });
+            d.Children.Add(txt);
+            var card = Ui.Card(d); card.Padding = new Thickness(20, 12, 16, 12); return card;
         }
         FrameworkElement TimerCard(ClockTimer t)
         {
@@ -732,6 +760,36 @@ namespace HallowClock
                 Combo(new[] { 0, 12, 24, 48, 96, 160 }.Select(x => Tuple.Create(x.ToString(Inv), x + " px")), S.OverlayMarginX.ToString(Inv), v => { S.OverlayMarginX = S.OverlayMarginY = int.Parse(v, Inv); Save(); c.OverlayChanged(); }, 220)));
             ov.Children.Add(SettingRow("Background", null, Combo(new[] { 50, 70, 85, 100 }.Select(x => Tuple.Create(x.ToString(Inv), x + "% solid")), S.OverlayOpacity.ToString(Inv), v => { S.OverlayOpacity = int.Parse(v, Inv); Save(); c.OverlayChanged(); }, 220)));
             sp.Children.Add(Ui.Card(ov));
+
+            // 1.3: the pomodoro
+            var po = new StackPanel(); po.Children.Add(Ui.Label("POMODORO"));
+            Func<int[], int, Action<int>, string, ComboBox> mins = (choices, value, set, unit) => Combo(choices.Concat(choices.Contains(value) ? new int[0] : new[] { value }).OrderBy(x => x).Select(x => Tuple.Create(x.ToString(Inv), x + unit)), value.ToString(Inv), v => { set(int.Parse(v, Inv)); Save(); }, 170);
+            po.Children.Add(SettingRow("Focus", null, mins(new[] { 15, 20, 25, 30, 45, 50, 60, 90 }, S.PomoFocus, v => S.PomoFocus = v, " minutes")));
+            po.Children.Add(SettingRow("Short break", null, mins(new[] { 3, 5, 10, 15 }, S.PomoShort, v => S.PomoShort = v, " minutes")));
+            po.Children.Add(SettingRow("Long break", null, mins(new[] { 10, 15, 20, 25, 30 }, S.PomoLong, v => S.PomoLong = v, " minutes")));
+            po.Children.Add(SettingRow("Long break after", "Focus rounds before the long break; then it starts again from round 1.", mins(new[] { 2, 3, 4, 5, 6 }, S.PomoRounds, v => S.PomoRounds = v, " rounds")));
+            po.Children.Add(Ui.Switch("Start the next part by itself (otherwise it waits for Start)", S.PomoAuto, on => { S.PomoAuto = on; Save(); }));
+            po.Children.Add(Ui.Small("A change counts from the next part. Each part is an ordinary timer, so it rings - and works around games - like any other."));
+            sp.Children.Add(Ui.Card(po));
+
+            // 1.3: your phone through Hallow Remote
+            var ph = new StackPanel(); ph.Children.Add(Ui.Label("YOUR PHONE"));
+            ph.Children.Add(Ui.Switch("Tell Hallow Remote when something rings, for a notice on your phone", S.TellRemote, on => { S.TellRemote = on; Save(); }));
+            ph.Children.Add(Ui.Small("Needs Hallow Remote on this PC and Hallow Remote for Android on your phone; Remote's Phone app switches decide. The name or the reminder's words go to your own phone only - never into a log."));
+            sp.Children.Add(Ui.Card(ph));
+
+            // 1.3: hotkeys while gaming (off by default)
+            var hk = new StackPanel(); hk.Children.Add(Ui.Label("HOTKEYS WHILE GAMING"));
+            hk.Children.Add(Ui.Switch("Dismiss or snooze with a key combo - without leaving your game", S.Hotkeys, on => { S.Hotkeys = on; Save(); c.ApplyKeys(); Refresh(); }));
+            hk.Children.Add(Ui.Small("Always Ctrl+Alt+Shift + a key: games don't use those, and Windows gives a combo to one app only. Hallow Clock holds them only while this is on."));
+            if (S.Hotkeys)
+            {
+                var keyChoices = new[] { Tuple.Create("", "Off") }.Concat(GameKeys.Keys.Select(k => Tuple.Create(k, GameKeys.Text(k)))).ToList();
+                hk.Children.Add(SettingRow("Dismiss", null, Combo(keyChoices, S.HotkeyDismiss, v => { S.HotkeyDismiss = v; Save(); c.ApplyKeys(); Refresh(); }, 200)));
+                hk.Children.Add(SettingRow("Snooze " + S.SnoozeMinutes + " min", null, Combo(keyChoices, S.HotkeySnooze, v => { S.HotkeySnooze = v; Save(); c.ApplyKeys(); Refresh(); }, 200)));
+                if (c.Keys.Problem != null) hk.Children.Add(Note(c.Keys.Problem, "triangle-exclamation", true));
+            }
+            sp.Children.Add(Ui.Card(hk));
 
             var tp = new StackPanel(); tp.Children.Add(Ui.Label("TIMER PRESETS"));
             var pre = Field(string.Join(", ", S.Presets), 220, "Minutes, comma separated (up to 8)");

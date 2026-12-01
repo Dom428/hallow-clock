@@ -25,6 +25,8 @@ namespace HallowClock
             // 1.2
             { "Edit", "pen" }, { "Rename", "pen" }, { "More", "ellipsis" }, { "Duplicate", "clone" }, { "Skip next", "forward-step" }, { "Don't skip", "rotate-left" },
             { "Preview", "volume-low" }, { "Delete", "trash-can" },
+            // 1.3
+            { "Start pomodoro", "play" }, { "Next part", "forward-step" }, { "Stop pomodoro", "circle-stop" },
         };
         static readonly string[][] Prefixes = { new[] { "Update", "download" }, new[] { "Snooze", "bell-slash" } };
         public static string ForLabel(string label)

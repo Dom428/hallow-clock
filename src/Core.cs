@@ -169,6 +169,18 @@ namespace HallowClock
         [DataMember] public string Zone, Label;   // Windows time zone id; Label null = the zone's city names
     }
 
+    // 1.3: the pomodoro - focus / short break rounds, then a long break, each one an ordinary timer (TimerId) that the next replaces
+    public static class Phases { public const string Focus = "focus", Short = "short", Long = "long"; }
+    [DataContract]
+    public class PomodoroData
+    {
+        [DataMember] public bool On;
+        [DataMember] public string Phase = Phases.Focus;
+        [DataMember] public int Round = 1;          // the focus round now (or the one just finished, during its break)
+        [DataMember] public string TimerId;         // the timer running this part
+        public bool Break { get { return Phase == Phases.Short || Phase == Phases.Long; } }
+    }
+
     [DataContract]
     public class ClockData
     {
@@ -179,6 +191,7 @@ namespace HallowClock
         [DataMember] public List<WorldClock> Clocks = new List<WorldClock>();
         [DataMember] public int NextId = 1;
         [DataMember] public long LastTickTicks;   // UTC of the last check (so a restart knows what it missed)
+        [DataMember] public PomodoroData Pomodoro = new PomodoroData();   // 1.3 (missing in older files = off)
 
         public void Fix()
         {
@@ -192,6 +205,10 @@ namespace HallowClock
                 a.EveryDays = a.EveryDays < 2 ? 0 : Math.Min(Alarm.MaxEveryDays, a.EveryDays); if (a.EveryDays == 0) a.From = null;
                 if (a.Sound != null && !Tones.Valid(a.Sound)) a.Sound = null;
             }
+            if (Pomodoro == null) Pomodoro = new PomodoroData();
+            if (Pomodoro.Phase != Phases.Short && Pomodoro.Phase != Phases.Long) Pomodoro.Phase = Phases.Focus;
+            if (Pomodoro.Round < 1) Pomodoro.Round = 1;
+            if (Pomodoro.On && !Timers.Any(t => t.Id == Pomodoro.TimerId)) { Pomodoro.On = false; Pomodoro.TimerId = null; }   // its timer was removed
             int max = 0;
             foreach (var id in Timers.Select(x => x.Id).Concat(Alarms.Select(x => x.Id)).Concat(Reminders.Select(x => x.Id)))
             { int n; if (id != null && id.Length > 1 && int.TryParse(id.Substring(1), out n)) max = Math.Max(max, n); }
@@ -368,6 +385,13 @@ namespace HallowClock
                 if (t.State == TimerStates.Running && t.EndTicks > 0 && T.Utc(t.EndTicks) <= now)
                 {
                     var due = T.Utc(t.EndTicks); t.State = TimerStates.Done; t.LeftSec = 0; t.EndTicks = 0; changed = true;
+                    if (D.Pomodoro.On && t.Id == D.Pomodoro.TimerId)
+                    {
+                        // 1.3: a pomodoro part ended - the next one takes its place (running by itself unless PomoAuto is off)
+                        var title = PomoLabel() + " done"; var next = NextPomodoro(S.PomoAuto);
+                        fired.Add(Make(Kinds.Timer, t.Id, title, PomoLabel() + (next.Running ? " - " + T.Minutes(Math.Round(next.TotalSec / 60.0, 1)) + " min, started" : " next - press Start"), due, now, why));
+                        continue;
+                    }
                     fired.Add(Make(Kinds.Timer, t.Id, string.IsNullOrWhiteSpace(t.Label) ? T.Minutes(Math.Round(t.TotalSec / 60.0, 1)) + " min timer" : t.Label, "Time's up", due, now, why));
                 }
             foreach (var a in D.Alarms.ToList())
@@ -455,9 +479,49 @@ namespace HallowClock
         public bool ResetTimer(string id) { var t = Timer(id); if (t == null) return false; t.Reset(); DismissItem(id); Change(); return true; }
         public bool Cancel(string id)
         {
+            if (D.Pomodoro.On && string.Equals(D.Pomodoro.TimerId, id, StringComparison.OrdinalIgnoreCase)) { D.Pomodoro.On = false; D.Pomodoro.TimerId = null; }   // 1.3: its timer removed = the pomodoro stops
             var n = D.Timers.RemoveAll(t => string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase)) + D.Reminders.RemoveAll(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase))
                 + D.Alarms.RemoveAll(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase));
             DismissItem(id); if (n > 0) Change(); return n > 0;
+        }
+
+        // ---- 1.3 the pomodoro: focus (PomoFocus min) and short breaks (PomoShort) for PomoRounds rounds, then a long break (PomoLong),
+        // then round 1 again - until it's stopped. Each part is an ordinary timer ("Focus 2 of 4", "Short break", "Long break") that
+        // pauses, takes +1 min and shows on the overlay like any other; when it ends the next part replaces it.
+        public PomodoroData Pomodoro { get { return D.Pomodoro; } }
+        public string PomoLabel()
+        {
+            var p = D.Pomodoro;
+            return p.Phase == Phases.Short ? "Short break" : p.Phase == Phases.Long ? "Long break" : "Focus " + p.Round + " of " + S.PomoRounds;
+        }
+        double PomoSeconds() { var p = D.Pomodoro; return 60.0 * (p.Phase == Phases.Short ? S.PomoShort : p.Phase == Phases.Long ? S.PomoLong : S.PomoFocus); }
+        ClockTimer PomoTimer(bool start)
+        {
+            var t = new ClockTimer { Id = NewId("t"), Label = PomoLabel(), TotalSec = PomoSeconds(), LeftSec = PomoSeconds(), State = TimerStates.Idle };
+            if (start) t.Start(Now);
+            D.Timers.Add(t); D.Pomodoro.TimerId = t.Id; return t;
+        }
+        void DropPomoTimer() { var id = D.Pomodoro.TimerId; if (id != null) { D.Timers.RemoveAll(x => x.Id == id); DismissItem(id); } D.Pomodoro.TimerId = null; }
+        public ClockTimer StartPomodoro()
+        {
+            if (D.Pomodoro.On) DropPomoTimer();
+            D.Pomodoro.On = true; D.Pomodoro.Phase = Phases.Focus; D.Pomodoro.Round = 1;
+            var t = PomoTimer(true); Change(); return t;
+        }
+        public bool StopPomodoro()
+        {
+            if (!D.Pomodoro.On) return false;
+            DropPomoTimer(); D.Pomodoro.On = false; Change(); return true;
+        }
+        // the next part (also "Next part" in the window / pipe): focus -> a short break (the long one after the last round);
+        // a break -> the next focus round (after the long break: round 1 again)
+        public ClockTimer NextPomodoro(bool start)
+        {
+            var p = D.Pomodoro; if (!p.On) return null;
+            DropPomoTimer();
+            if (p.Phase == Phases.Focus) p.Phase = p.Round >= S.PomoRounds ? Phases.Long : Phases.Short;
+            else { p.Round = p.Phase == Phases.Long ? 1 : Math.Min(p.Round + 1, S.PomoRounds); p.Phase = Phases.Focus; }
+            var t = PomoTimer(start); Change(); return t;
         }
 
         // ---- alarms
@@ -634,6 +698,8 @@ namespace HallowClock
                 { "nextAlarmUnixMs", nextT == 0 ? (object)null : UnixMs(T.Utc(nextT)) },
                 { "reminders", D.Reminders.Count }, { "ringing", RingingNow().Count },
                 { "stopwatchRunning", D.Stopwatch.Running }, { "laps", D.Stopwatch.Laps.Count }, { "worldClocks", D.Clocks.Count },
+                // 1.3: the pomodoro - numbers / yes-no only (its round, how many, and whether it's a break now)
+                { "pomodoroOn", D.Pomodoro.On }, { "pomodoroRound", D.Pomodoro.On ? (object)D.Pomodoro.Round : null }, { "pomodoroRounds", S.PomoRounds }, { "pomodoroBreak", D.Pomodoro.On && D.Pomodoro.Break },
             };
         }
 

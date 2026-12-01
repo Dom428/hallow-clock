@@ -1,6 +1,14 @@
 # Hallow Clock - roadmap
 
-## 1.2.1 (this)
+## 1.3 (this)
+- **Pomodoro** preset (25 / 5 cycles, a long break after 4; all configurable, start-by-itself switch) built on timers; pipe `pomodoro`,
+  tray / Hub menu item, status `pomodoroOn` / `pomodoroRound` / `pomodoroRounds` / `pomodoroBreak`.
+- **Remote push**: `clock-ring {...}` to Hallow Remote when something rings (Remote 1.30 makes it a phone notice); Settings > Your phone.
+- **Hotkey** (optional, off by default): Ctrl+Alt+Shift + D / S (or X, Z, F9-F12) dismisses / snoozes while gaming; registered only
+  while on; status `hotkeys`.
+- Hallow Overlay line (Overlay side) done in Hallow Overlay 1.26.
+
+## 1.2.1
 - Cleaner wording: Hallow's own names on everyday screens; what powers it is under Settings > About.
 
 ## 1.2
@@ -27,11 +35,11 @@
   theme.json, toasts with AUMID, scrubbed crash reports, GitHub updates, per-monitor DPI.
 
 ## Next
-- **Hub / Setup / Remote** wiring (see README "What the other Hallow apps need").
-- **Hallow Overlay line (Overlay side)**: Hallow Overlay reads the status.json fields above and shows the countdown (its own repo).
-- **Hotkey** (optional, off by default) to dismiss / snooze while gaming - must never be a key games use.
-- **Pomodoro** preset (25 / 5 cycles) built on timers.
-- **Remote push**: tell Hallow Remote when something rings (today Remote polls `list`).
+- **Hub / Setup** wiring (see README "What the other Hallow apps need").
+- **Phone notices need Hallow Remote for Android to know the `clock` notice type** (its own repo): until then Remote 1.30 queues them
+  and the phone app skips them.
+- Check by hand: the hotkeys in real games (a combo held by another app, a game that grabs the keyboard), the phone notice end to end
+  on a real phone.
 - **More sentence forms**: "in the morning", "next week", dates ("on 3 Dec at 9").
 - **Missed list**: a small "while you were away" history (local only, last 24 h).
 - **Undo delete** for timers / alarms / reminders (today the x / Delete removes at once, as in 1.0).

@@ -7,6 +7,8 @@
 #                        notifier: no toasts, no sounds, no windows on screen, nothing outside their own temp folder.
 #                        1.2: edit in place, duplicate / skip next / every N days, quick +5 / +10 / +15, gentle wake, the sound
 #                        preview (a no-op in tests), status.json for Hallow Overlay, the editors drawn in dark and light.
+#                        1.3: the pomodoro, the line to Hallow Remote (a recording stand-in), the hotkeys (a recording stand-in -
+#                        never a real RegisterHotKey), the new cards drawn in dark and light.
 param([switch]$Tests)
 $ErrorActionPreference = 'Stop'
 $fw = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"

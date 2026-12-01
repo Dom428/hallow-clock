@@ -17,7 +17,10 @@
 //   skip|unskip <alarm id>              -> ok {"next":"..."}   1.2: skip the next ring of a repeating alarm / put it back
 //   duplicate <alarm id>                -> ok {"id":"a7"}      1.2: a copy just below it
 //   sound <alarm id> <tone|default>     -> ok          1.2: chime|bell|beep|digital|soft|rise|custom|silent|default
+//   pomodoro [start|stop|next|status]   -> ok {"on":true,"phase":"focus","round":1,"rounds":4,"id":"t3","state":"running","seconds":1500,...}  1.3
 //   dismiss [id] / snooze [id]          -> ok {"dismissed":1}   what's ringing now (all, or one)
+// 1.3 the other way: when something rings, Hallow Clock sends Hallow Remote's pipe one line (if Remote runs; the reply is ignored):
+//   clock-ring {"kind":"timer|alarm|reminder","title":"Pizza","text":"Time's up","missed":false,"note":null}
 //   menu / invoke <id>                  -> Hallow Hub's one tray icon (same format as Mixer / Clips / Net)
 //   quit                                -> ok (then exits; timers and alarms are saved and carry on next start)
 using System;
@@ -35,11 +38,13 @@ namespace HallowClock
 {
     public static class Family
     {
-        // test mode: a pipe of its own (so a test copy runs next to the real one and Hub never sees it)
+        // test mode: a pipe of its own (so a test copy runs next to the real one and Hub never sees it); 1.3: the other apps' pipes get
+        // the ".test" name the family's test copies use (Hallow Remote's HALLOW_REMOTE_TESTDIR), so a test never reaches a real app
         public static string PipeName(string app)
         {
             var n = "HallowFamily." + app + "." + Environment.UserName;
             if (app == "Clock" && Paths.TestMode) n += ".test" + (Paths.TestDir.ToLowerInvariant().GetHashCode() & 0x7FFFFFFF);
+            else if (Paths.TestMode) n += ".test";
             return n;
         }
 

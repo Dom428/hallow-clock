@@ -2,6 +2,19 @@
 
 Timers, alarms, a stopwatch and quick reminders that **work around your games**. A Hallow family app for Windows 10 / 11.
 
+**What's new in 1.3:**
+- **Pomodoro**: 25 min focus and 5 min breaks, a 15 min long break after 4 rounds, then round 1 again - until you stop it (all
+  four numbers and "start the next part by itself" in Settings). Each part is an ordinary timer ("Focus 2 of 4", "Short break",
+  "Long break"), so it pauses, takes +1 min, shows in the mini overlay and Hallow Overlay, and rings around games like any timer.
+  Start / Next part / Stop on the Timers page, "Start a pomodoro" in the tray (and Hallow Hub's icon), pipe `pomodoro`.
+- **A notice on your phone**: when something rings, Hallow Clock tells Hallow Remote (one line on its family pipe), and Remote
+  turns it into a notice for Hallow Remote for Android - if Remote runs and its Phone app switches allow it. Settings > Your phone
+  (on). The name / reminder's words go to your own phone only, never into a log.
+- **Hotkeys while gaming** (off by default): dismiss or snooze what's ringing with Ctrl+Alt+Shift + a key (D / S by default; D, S,
+  X, Z, F9-F12) without leaving the game. Registered with Windows only while the switch is on; a combo another app holds is
+  said in words, never taken.
+- status.json: `pomodoroOn`, `pomodoroRound`, `pomodoroRounds`, `pomodoroBreak`, `hotkeys`, `tellRemote` (numbers / yes-no only).
+
 **What's new in 1.2.2:** Update prompts show the full version number (e.g. v1.4.1).
 
 **What's new in 1.2.1:** Cleaner wording: Hallow's own names on everyday screens; what powers it is under Settings > About.
@@ -95,7 +108,7 @@ Only this Windows user can open the pipe; never over the network. `--cmd` prints
 
 | Command | Reply |
 |---|---|
-| `ping` | `ok {"app":"Clock","version":"1.2","look":"dark"}` |
+| `ping` | `ok {"app":"Clock","version":"1.3","look":"dark"}` |
 | `status` | `ok` + the same JSON as status.json |
 | `open [timers\|alarms\|stopwatch\|reminders\|clocks\|settings]` | `ok` |
 | `timer <minutes> [label]` | `ok {"id":"t3","seconds":600}` - starts a new timer (minutes 0.1-6000, `2.5` ok) |
@@ -109,17 +122,19 @@ Only this Windows user can open the pipe; never over the network. `--cmd` prints
 | `skip\|unskip <alarm id>` | `ok {"next":"2026-12-01T07:00:00"}` - skip the next ring of a repeating alarm / put it back |
 | `duplicate <alarm id>` | `ok {"id":"a7"}` - a copy just below it |
 | `sound <alarm id> <tone>` | `ok` - `chime\|bell\|beep\|digital\|soft\|rise\|custom\|silent\|default` |
+| `pomodoro [start|stop|next|status]` | `ok {"on":true,"phase":"focus","round":1,"rounds":4,"id":"t3","state":"running","seconds":1500,"focus":25,"short":5,"long":15,"auto":true}` (1.3; `next` = the next part now) |
 | `dismiss [id]`, `snooze [id]` | `ok {"dismissed":2}` / `ok {"snoozed":1,"minutes":9}` - all ringing, or one |
-| `menu`, `invoke <id>` | Hallow Hub's icon menu (`open`, `timer5`..., `quick5` / `quick10` / `quick15`, `stopwatch`, `overlay`, `dismiss`, `snooze`, `alarms`, `reminders`, `settings`) |
+| `menu`, `invoke <id>` | Hallow Hub's icon menu (`open`, `timer5`..., `quick5` / `quick10` / `quick15`, `stopwatch`, `pomodoro` (1.3), `overlay`, `dismiss`, `snooze`, `alarms`, `reminders`, `settings`) |
 | `quit` | `ok`, saves and exits |
 
 ### status.json (`%APPDATA%\HallowClock\status.json`) - counts and states only
 
 `app, version, updated, running, timers, timersRunning, nextTimerSeconds, nextTimerEndsUnixMs, nextTimerTotalSeconds,
 timersPaused, ringingTimers, alarms, alarmsOn, nextAlarmMinutes, nextAlarmUnixMs, reminders, ringing, stopwatchRunning, laps,
-worldClocks, gaming, overlay, trayHosted, look, lastCrash`. **Never** a timer / alarm label, a reminder's words or a game's name.
+worldClocks, gaming, overlay, trayHosted, look, lastCrash`; 1.3: `pomodoroOn` (bool), `pomodoroRound` (number or null), `pomodoroRounds`,
+`pomodoroBreak` (bool), `hotkeys` (bool: registered now), `tellRemote` (bool). **Never** a timer / alarm label, a reminder's words or a game's name.
 It's rewritten within about 2 s of any change (and every 5 s anyway). `list` also has each alarm's `sound`, `ramp`, `everyDays`
-and `skipping` (1.2).
+and `skipping` (1.2), and `pomodoro` (1.3, the same object as the `pomodoro` command).
 
 ### For Hallow Overlay (its in-game timer line)
 
@@ -139,10 +154,25 @@ Suggested line: if `ringingTimers > 0` show "Time's up"; else if `nextTimerEndsU
 `max(0, nextTimerEndsUnixMs - nowUtcMs)` as `m:ss` (`h:mm:ss` over an hour), re-reading the file when it changes. All numbers -
 there's no label to show (or leak) on stream.
 
+### Hallow Clock -> Hallow Remote (1.3)
+
+When something rings, Hallow Clock sends one line to Hallow Remote's family pipe (`HallowFamily.Remote.<user>`; only while
+Settings > Your phone is on; Remote not running = nothing, the reply is ignored):
+
+`clock-ring {"kind":"timer|alarm|reminder","title":"Pizza","text":"Time's up","missed":false,"note":null}`
+
+`title` = the timer / alarm name ("Alarm 07:00", "Focus 1 of 4 done", "Reminder"), `text` = "Time's up", the reminder's words or
+the alarm's days, `note` = "Missed at 07:00 while your PC was asleep" when `missed`. Hallow Remote 1.30+ makes it a phone notice
+(type `clock` in `api/events`) under its own switches. In test mode (`HALLOW_CLOCK_TESTDIR`) the line goes to Remote's `.test`
+pipe only.
+
 ### What the other Hallow apps need (not changed in this repo)
 
 - **Hallow Hub**: add `"Clock"` to the family list (`Family.Newer`), an icon (`clock` or `hourglass-half`), a one-line description,
-  the status card fields above (all numbers / booleans), and `"Clock"` in `WithSettings` (`open settings` works). Clock answers
+  the status card fields above (all numbers / booleans - 1.3 adds `pomodoroOn` / `pomodoroRound` / `pomodoroRounds` /
+  `pomodoroBreak` / `hotkeys` / `tellRemote`), and `"Clock"` in `WithSettings` (`open settings` works). The `menu` reply has a
+  `pomodoro` item since 1.3 ("Start a pomodoro" / "Stop the pomodoro"; `invoke pomodoro` toggles it) - nothing to change if Hub
+  shows the menu as Clock sends it. Clock answers
   `tray-host` checks and `menu` / `invoke` like its siblings. Clock has no own start-with-Windows (Hub's checkup `NoOwnStartup` list).
 - **Hallow Setup**: a `HallowApp { Name = "Clock" }` entry (release `Dom428/hallow-clock`, installs to
   `%LOCALAPPDATA%\Programs\Hallow Clock`, start-with-Windows writes `HallowClock.exe --tray` to HKCU Run as `HallowClock`); the
@@ -150,8 +180,11 @@ there's no label to show (or leak) on stream.
   clock.json, status.json, crashes\). Add `hallowclock` to the close-apps list.
 - **Hallow Remote**: pipe commands `timer <min> [label]`, `remind <min> <text>` / `remind <sentence>`, `stopwatch start|stop|lap|reset`,
   `list`, `dismiss`, `snooze`, `pause|resume|plus|cancel <id>`; 1.2 adds `quick <min>`, `rename <id> <name>`, `skip|unskip <id>`,
-  `duplicate <id>`, `sound <id> <tone>`. `list` carries labels for the phone; `status` doesn't.
-- **Hallow Overlay**: an optional "next timer" line reading status.json as described above.
+  `duplicate <id>`, `sound <id> <tone>`; 1.3 adds `pomodoro start|stop|next|status`. `list` carries labels for the phone; `status`
+  doesn't. 1.3: Remote 1.30 takes `clock-ring` (above) and turns it into a phone notice.
+- **Hallow Overlay**: an optional "next timer" line reading status.json as described above (done in Hallow Overlay 1.26).
+- **Hallow Setup**: nothing new in 1.3 (same files, same `--tray`, no registry writes of its own - the hotkeys aren't stored in
+  the registry).
 
 ## Build and test
 
@@ -164,7 +197,7 @@ there's no label to show (or leak) on stream.
 .\tools\make-icon.ps1 # src\hallow.ico
 ```
 
-Tests (344) run in **test mode** (`HALLOW_CLOCK_TESTDIR` = a temp folder): a **fake clock** for every time-based check and a
+Tests (419) run in **test mode** (`HALLOW_CLOCK_TESTDIR` = a temp folder): a **fake clock** for every time-based check and a
 **recording notifier** - no toasts, no sounds, no windows on screen, no tray, its own pipe name and mutex, no update check, no
 installed Hallow app started. Covered: timer maths incl. pause / resume / +1 min, stopwatch laps, alarm scheduling (weekdays,
 once, UK and US DST gaps and repeats, other time zones, the PC changing zone), sleep / wake and restart catch-up with notes,
@@ -174,7 +207,12 @@ scaling, persistence round trip, pipe commands (direct and over a real pipe), st
 every page drawn in dark and light. 1.2: edit in place (the next ring follows; survives a restart; 1.1 files still load),
 duplicate, skip next (also across a time zone change), every N days (incl. DST and sleep), quick +5 / +10 / +15, gentle wake and
 per-alarm sounds through the recording notifier, the sound preview (a no-op in tests), the new pipe commands and status fields,
-and every editor drawn full width and narrow in dark and light. Files a test makes are deleted by name.
+and every editor drawn full width and narrow in dark and light. 1.3: the pomodoro (rounds, breaks, the long break, Next part,
+not starting by itself, saved / older files, the pipe, the menu, status), the line to Hallow Remote (through a recording stand-in -
+also missed notes, switched off, Remote not running / refusing, never in --snap, never the words in the log, test mode only reaches
+Remote's `.test` pipe), the hotkeys (off by default; Ctrl+Alt+Shift only; dismiss / snooze during a game; a combo another app holds;
+unregistered when switched off or quitting - only ever on a recording stand-in, never a real RegisterHotKey), and the new cards
+drawn in dark and light, full width and narrow. Files a test makes are deleted by name.
 
 Package: `package\` (`INSTALL.bat`, `Install.ps1`, `Uninstall.ps1`, `README.txt`, `HallowClock.exe`, Font Awesome licence).
 

@@ -1,5 +1,9 @@
-Hallow Clock 1.2.2
-==================
+Hallow Clock 1.3
+================
+
+What's new in 1.3: a pomodoro (25 min focus, 5 min breaks, a long break after 4 rounds - all changeable), a notice on
+your phone through Hallow Remote when something rings, and optional hotkeys (Ctrl+Alt+Shift + a key, off by default) to
+dismiss or snooze while gaming.
 
 What's new in 1.2.2: update prompts show the full version number (e.g. v1.4.1).
 
