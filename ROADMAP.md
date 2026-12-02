@@ -1,6 +1,10 @@
 # Hallow Clock - roadmap
 
-## 1.3 (this)
+## 1.3.1 (this)
+- Hallow's own dialog instead of Windows' MessageBox (the update question): themed card over the dimmed window, verb buttons,
+  safe choice focused, Esc / Enter; a test keeps MessageBox.Show out of src.
+
+## 1.3
 - **Pomodoro** preset (25 / 5 cycles, a long break after 4; all configurable, start-by-itself switch) built on timers; pipe `pomodoro`,
   tray / Hub menu item, status `pomodoroOn` / `pomodoroRound` / `pomodoroRounds` / `pomodoroBreak`.
 - **Remote push**: `clock-ring {...}` to Hallow Remote when something rings (Remote 1.30 makes it a phone notice); Settings > Your phone.

@@ -1,5 +1,8 @@
-Hallow Clock 1.3
-================
+Hallow Clock 1.3.1
+==================
+
+What's new in 1.3.1: questions and messages (like "Install Hallow Clock v1.4 now?") show as Hallow's own card over the
+window, in light or dark, with clear buttons ("Install update" / "Not now") instead of a plain Windows Yes / No box.
 
 What's new in 1.3: a pomodoro (25 min focus, 5 min breaks, a long break after 4 rounds - all changeable), a notice on
 your phone through Hallow Remote when something rings, and optional hotkeys (Ctrl+Alt+Shift + a key, off by default) to

@@ -63,6 +63,7 @@ namespace HallowClock.Tests
                 RemotePush13();
                 Hotkeys13();
                 Pages13();
+                Dialogs131();
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }
             Family.Stopping = true;
@@ -937,6 +938,42 @@ namespace HallowClock.Tests
                 mw.CloseForReal();
             }
             Look.IsLight = false; Snap.On = false;
+        }
+
+
+        // ---------------- 1.3.1: Hallow's own dialog instead of Windows' MessageBox
+        static void Dialogs131()
+        {
+            // no MessageBox.Show anywhere in src (Hallow's own Ask instead) - fails if one comes back
+            var src = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(typeof(Run).Assembly.Location), "..", "src"));
+            var hits = Directory.Exists(src) ? Directory.GetFiles(src, "*.cs").Where(f => File.ReadAllText(f).Contains("MessageBox" + ".Show")).Select(Path.GetFileName).ToList() : null;
+            Ok(hits != null && hits.Count == 0, "1.3.1: no Windows MessageBox in src (" + (hits == null ? "src not found" : string.Join(", ", hits)) + ")");
+            foreach (var light in new[] { false, true })
+            {
+                Look.IsLight = light; Accent.Hex = Accent.Own; Program.LoadTheme(Application.Current);
+                var a = new Ask("Install Hallow Clock v1.4 now?", "It downloads ...", "Install update", "Not now", false);
+                Ok(a.Safe == a.Cancel && (string)a.Verb.Content == "Install update" && (string)a.Cancel.Content == "Not now", "1.3.1: the dialog has verb buttons and the safe one is focused first (" + (light ? "light" : "dark") + ")");
+                Ok(a.Press(System.Windows.Input.Key.Escape) && !a.Result, "1.3.1: Esc = the safe choice");
+                a.Result = true; Ok(a.Press(System.Windows.Input.Key.Enter) && !a.Result, "1.3.1: Enter with the safe button focused = the safe choice");
+                Ok(!a.Press(System.Windows.Input.Key.A), "1.3.1: other keys are left alone");
+                a.Card.Measure(new Size(360, double.PositiveInfinity));
+                Ok(a.Card.DesiredSize.Width <= 360 && a.Card.DesiredSize.Height < 400, "1.3.1: the card fits a narrow window (" + Math.Round(a.Card.DesiredSize.Width) + " x " + Math.Round(a.Card.DesiredSize.Height) + ")");
+                var bg = ((SolidColorBrush)Ui.Res("Panel")).Color; var txt = ((SolidColorBrush)Ui.Res("Text")).Color;
+                Ok(Look.Contrast(Look.H(bg), Look.H(txt)) >= 4.5, "1.3.1: the card's text is readable in " + (light ? "light" : "dark"));
+                var d = new Ask("Delete?", "x", "Delete for good", "Cancel", true);
+                var red = ((SolidColorBrush)d.Verb.Background).Color;
+                Ok(red.R > 0xB0 && red.G < 0x60 && d.Safe == d.Cancel && Look.Contrast(Look.H(red), "#FFFFFF") >= 4.5, "1.3.1: a destructive verb is red (white text readable) and Cancel keeps the focus");
+                var t = new Ask("Hallow Clock", "Something to say", "Close", null, false);
+                Ok(t.Cancel == null && t.Safe == t.Verb && t.Press(System.Windows.Input.Key.Escape) && !t.Result, "1.3.1: a message has one button and Esc closes it");
+                a.Close(); d.Close(); t.Close();
+            }
+            Look.IsLight = false; Program.LoadTheme(Application.Current);
+            Ask asked = null;
+            Ask.Answer = q => { asked = q; return true; };
+            Ok(Ask.Confirm(null, "Q?", "words", "Do it", "Cancel", false) && asked != null && asked.Heading == "Q?" && asked.Text == "words", "1.3.1: Confirm returns the verb (true) the same way MessageBox's Yes did");
+            Ask.Answer = q => false;
+            Ok(!Ask.Confirm(null, "Q?", "words", "Do it", "Cancel", false), "1.3.1: Confirm returns false for the safe choice");
+            Ask.Answer = null;
         }
 
         static void Cleanup()

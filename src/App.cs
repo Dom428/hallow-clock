@@ -26,14 +26,14 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyProduct("Hallow Clock")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("Timers, alarms, stopwatch and quick reminders that work around your games")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.3.1.0")]
+[assembly: AssemblyFileVersion("1.3.1.0")]
 
 namespace HallowClock
 {
     public static class Program
     {
-        public const string Version = "1.3";
+        public const string Version = "1.3.1";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -647,7 +647,7 @@ namespace HallowClock
         public void InstallUpdate(Window owner)
         {
             if (pending == null) return;
-            if (MessageBox.Show(owner, "Install Hallow Clock v" + Updater.Ver(pending.Version) + " now?\n\nIt downloads from Hallow's release page, checks the file, and reopens by itself. Your timers, alarms and settings are kept.", "Update Hallow Clock", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            if (!Ask.Confirm(owner, "Install Hallow Clock v" + Updater.Ver(pending.Version) + " now?", "It downloads from Hallow's release page, checks the file, and reopens by itself. Your timers, alarms and settings are kept.", "Install update", "Not now", false)) return;
             var r = pending; UpdateText = "Updating..."; SaveNow();
             new Thread(() => { var err = Updater.Install(r); Ui(() => { UpdateText = err ?? "Installing - Hallow Clock reopens by itself."; if (Main != null) Main.Refresh(); }); }) { IsBackground = true }.Start();
         }

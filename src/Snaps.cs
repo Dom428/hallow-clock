@@ -57,6 +57,10 @@ namespace HallowClock
                 c.S.Hotkeys = true; c.S.HotkeySnooze = "F10"; c.Keys.Problem = GameKeys.Prefix + "F10 is already used by another app - pick another key.";
                 both("settings", "settings-13");
                 c.S.Hotkeys = false; c.S.HotkeySnooze = "S"; c.Keys.Problem = null; c.E.StopPomodoro();
+                // 1.3.1: Hallow's own dialog (no more Windows MessageBox) - "Install update" over Settings, full width and the narrowest
+                mw.FormMessage = null; mw.Go("settings");
+                Dialog(mw, new Ask("Install Hallow Clock v1.4 now?", "It downloads from Hallow's release page, checks the file, and reopens by itself. Your timers, alarms and settings are kept.", "Install update", "Not now", false), Path.Combine(dir, "dialog-update-" + look + ".png"), 1000);
+                Dialog(mw, new Ask("Install Hallow Clock v1.4 now?", "It downloads from Hallow's release page, checks the file, and reopens by itself. Your timers, alarms and settings are kept.", "Install update", "Not now", false), Path.Combine(dir, "dialog-update-narrow-" + look + ".png"), mw.MinWidth);
                 mw.CloseForReal();
                 // the small windows, each on a stand-in for a game's screen corner
                 var ring = Ringing(c);
@@ -67,6 +71,16 @@ namespace HallowClock
                 Piece(Cards.Mini(c.E, c.S.OverlayOpacity), Path.Combine(dir, "overlay-" + look + ".png"), 0);
             }
             Console.WriteLine("Snapshots in " + dir);
+        }
+        // 1.3.1: a dialog card on its dimmed backdrop over the page that's open, as it shows over the window
+        static void Dialog(MainWindow mw, Ask a, string path, double width)
+        {
+            var under = mw.Content as UIElement; mw.Content = null;
+            a.MarkSafe(); var card = a.Card; ((Grid)a.Content).Children.Remove(card); a.Close();
+            var g = new Grid(); g.Children.Add(under); g.Children.Add(new Border { Background = Ask.DimBrush() }); g.Children.Add(card);
+            var w = new Window { Content = g, Background = mw.Background, Foreground = mw.Foreground, FontFamily = mw.FontFamily, FontSize = mw.FontSize };
+            Snap.Save(w, path, width, 640);
+            g.Children.Clear(); w.Content = null; mw.Content = under;
         }
         // one card on a dark "game" backdrop (the banner and the overlay sit over games), padded so nothing touches the edge
         static void Piece(FrameworkElement el, string path, double width)

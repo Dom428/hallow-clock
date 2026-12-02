@@ -2,6 +2,10 @@
 
 Timers, alarms, a stopwatch and quick reminders that **work around your games**. A Hallow family app for Windows 10 / 11.
 
+**What's new in 1.3.1:** Questions and messages (like "Install Hallow Clock v1.4 now?") show as Hallow's own card over the
+window, in light or dark, with clear buttons ("Install update" / "Not now") instead of a plain Windows Yes / No box. Esc or Enter
+picks the safe choice; nothing else changes.
+
 **What's new in 1.3:**
 - **Pomodoro**: 25 min focus and 5 min breaks, a 15 min long break after 4 rounds, then round 1 again - until you stop it (all
   four numbers and "start the next part by itself" in Settings). Each part is an ordinary timer ("Focus 2 of 4", "Short break",
