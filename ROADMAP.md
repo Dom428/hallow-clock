@@ -1,6 +1,15 @@
 # Hallow Clock - roadmap
 
-## 1.3.1 (this)
+## 1.4 (this)
+- **Undo delete** for timers / alarms / reminders: a "Deleted timer "Tea". Undo" bar for 8 s after the x / Delete (every page;
+  Ctrl+Z; pipe `undo`). Same place in the list, same settings, a running timer still counting; while deleted nothing rings (a
+  time that came in the gap rings once it's back). Only the last delete. Undoing a pomodoro's timer restarts the pomodoro.
+- **More sentence forms**: "in the morning" (9:00), "in the afternoon" (15:00), "in the evening" (19:00), "tonight" (20:00),
+  "this afternoon", "tomorrow morning / afternoon / evening / night", "friday morning", "next week" (same weekday, 9:00 unless a
+  time is given), dates "on 3 Dec at 9", "on 24 December", "the 3rd of December", "on Dec 3", "on 3 Dec 2027". Gone times roll to
+  the next one (a gone date = next year's; 29 Feb = the next leap year).
+
+## 1.3.1
 - Hallow's own dialog instead of Windows' MessageBox (the update question): themed card over the dimmed window, verb buttons,
   safe choice focused, Esc / Enter; a test keeps MessageBox.Show out of src.
 
@@ -44,6 +53,5 @@
   and the phone app skips them.
 - Check by hand: the hotkeys in real games (a combo held by another app, a game that grabs the keyboard), the phone notice end to end
   on a real phone.
-- **More sentence forms**: "in the morning", "next week", dates ("on 3 Dec at 9").
 - **Missed list**: a small "while you were away" history (local only, last 24 h).
-- **Undo delete** for timers / alarms / reminders (today the x / Delete removes at once, as in 1.0).
+- Sentences: "friday next week", "in 2 weeks", "the day after tomorrow".

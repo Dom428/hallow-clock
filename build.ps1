@@ -9,6 +9,8 @@
 #                        preview (a no-op in tests), status.json for Hallow Overlay, the editors drawn in dark and light.
 #                        1.3: the pomodoro, the line to Hallow Remote (a recording stand-in), the hotkeys (a recording stand-in -
 #                        never a real RegisterHotKey), the new cards drawn in dark and light.
+#                        1.4 (tests\ClockTests14.cs): undo delete (a running timer still counting, nothing rings while deleted,
+#                        the 8 s window, pipe undo, the bar drawn in dark and light) and the new reminder sentences.
 param([switch]$Tests)
 $ErrorActionPreference = 'Stop'
 $fw = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"

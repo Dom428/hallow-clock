@@ -1,5 +1,10 @@
-Hallow Clock 1.3.1
-==================
+Hallow Clock 1.4
+================
+
+What's new in 1.4: undo delete - after removing a timer, alarm or reminder, an "Undo" bar shows for 8 seconds and puts it back
+exactly as it was (a running timer keeps counting; nothing rings while it's deleted). More reminder sentences: "in the morning"
+(9:00), "in the afternoon" (15:00), "in the evening" (19:00), "tonight" (20:00), "tomorrow morning", "next week" (same weekday,
+9:00), and dates like "on 3 Dec at 9" or "on 24 December".
 
 What's new in 1.3.1: questions and messages (like "Install Hallow Clock v1.4 now?") show as Hallow's own card over the
 window, in light or dark, with clear buttons ("Install update" / "Not now") instead of a plain Windows Yes / No box.
@@ -27,7 +32,8 @@ Desktop shortcuts. Uninstall from Windows Settings > Apps (or run Uninstall.ps1)
 - Timers with names and presets; pause, resume, +1 min.
 - Alarms once or on chosen weekdays (optionally on another time zone's clock), with snooze.
 - Stopwatch with laps.
-- Reminders typed like you'd say them: "in 30 min to stretch", "at 9pm call mum", "tomorrow 8:00 bins out".
+- Reminders typed like you'd say them: "in 30 min to stretch", "at 9pm call mum", "tomorrow 8:00 bins out",
+  "on 3 Dec at 9 dentist".
 - World clocks (no internet needed).
 - An optional mini timer overlay: click-through, always on top, in a corner you choose.
 

@@ -15,7 +15,7 @@ using System.Windows.Media;
 
 namespace HallowClock.Tests
 {
-    public static class Run
+    public static partial class Run
     {
         static int pass, fail;
         static void Ok(bool c, string name) { if (c) { pass++; Console.WriteLine("ok   " + name); } else { fail++; Console.WriteLine("FAIL " + name); } }
@@ -64,6 +64,9 @@ namespace HallowClock.Tests
                 Hotkeys13();
                 Pages13();
                 Dialogs131();
+                Undo14();
+                Parsing14();
+                Pages14();
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }
             Family.Stopping = true;

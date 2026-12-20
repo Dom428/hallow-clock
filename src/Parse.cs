@@ -1,5 +1,7 @@
 // Hallow Clock - quick reminders from a sentence: "remind me in 30 min to stretch", "in 1h30 pizza", "20m tea", "at 9pm call mum",
-// "tomorrow 8:00 bins out", "friday at 6pm pay rent", "in half an hour", "tonight at 10 check the oven". Works on this PC only (no
+// "tomorrow 8:00 bins out", "friday at 6pm pay rent", "in half an hour", "tonight at 10 check the oven"; 1.4: "in the morning" (9:00),
+// "in the afternoon" (15:00), "in the evening" (19:00), "tonight" (20:00), "tomorrow morning", "next week" (same weekday, 9:00),
+// "on 3 Dec at 9", "on 24 December". Works on this PC only (no
 // online service): the time phrase is found, taken out, and what's left is the reminder's text.
 using System;
 using System.Globalization;
@@ -24,7 +26,20 @@ namespace HallowClock
         const string Time = @"(?<named>noon|midday|midnight)|(?<h>\d{1,2})(?:[:.](?<mm>\d{2}))?\s*(?<ap>a\.?m\.?|p\.?m\.?)?";
         static readonly Regex AtTime = new Regex(@"(?:\bat\s+|@\s*)(?:" + Time + @")(?![\d:])", I);
         static readonly Regex BareTime = new Regex(@"\b(?:(?<named>noon|midday|midnight)|(?<h>\d{1,2}):(?<mm>\d{2})\s*(?<ap>a\.?m\.?|p\.?m\.?)?|(?<h>\d{1,2})\s*(?<ap>a\.?m\.?|p\.?m\.?))(?![\w:])", I);
-        static readonly Regex Day = new Regex(@"\b(?:(?:on|next|this)\s+)?(?<day>tomorrow|tmrw|today|tonight|this\s+evening|this\s+morning|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", I);
+        // 1.4: "next week", "this afternoon", and a part of the day after a day ("tomorrow morning", "friday evening", "next week night")
+        static readonly Regex Day = new Regex(@"\b(?:(?:on|next|this)\s+)?(?<day>next\s+week|tomorrow|tmrw|today|tonight|this\s+evening|this\s+morning|this\s+afternoon|monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?:\s+(?<part>morning|afternoon|evening|night))?\b", I);
+        // 1.4: "in the morning" (9:00), "in the afternoon" (15:00), "in the evening" (19:00); "tonight" stays 20:00
+        static readonly Regex Part = new Regex(@"\bin\s+the\s+(?<part>morning|afternoon|evening)\b", I);
+        // 1.4: a date - "on 3 Dec", "24 December", "the 3rd of December", "on Dec 3", optionally a year ("on 3 Dec 2027")
+        const string Month = @"jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
+        static readonly Regex DateRx = new Regex(@"\b(?:on\s+)?(?:the\s+)?(?<d>\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(?<mon>" + Month + @")\b\.?(?:,?\s+(?<y>20\d\d)\b)?" +
+            @"|\bon\s+(?<mon>" + Month + @")\b\.?\s+(?<d>\d{1,2})(?:st|nd|rd|th)?\b(?!\s*(?:[ap]\.?m\b|[:.]\d))(?:,?\s+(?<y>20\d\d)\b)?", I);
+        static int MonthOf(string m)
+        {
+            var k = (m ?? "").ToLowerInvariant(); if (k.Length > 3) k = k.Substring(0, 3);
+            return Array.IndexOf(new[] { "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec" }, k) + 1;
+        }
+        static int PartHour(string part) { return part == "morning" ? 9 : part == "afternoon" ? 15 : part == "evening" ? 19 : 20; }
         static readonly Regex Connector = new Regex(@"^(?:\s|,|:|-|\bto\b|\bthat\b|\babout\b|\bme\b|\bfor\b)+|(?:\s|,|:|-|\bto\b|\bat\b|\bon\b|\bin\b)+$", I);
 
         static double Word(string w)
@@ -75,11 +90,18 @@ namespace HallowClock
             }
 
             // 2) a day and / or a clock time
-            var dm = Day.Match(s);
+            var dt = DateRx.Match(s);   // 1.4: a date wins over a day word
+            var dm = dt.Success ? Match.Empty : Day.Match(s);
+            var pm_ = Part.Match(s);
             var tm = AtTime.Match(s);
             if (!tm.Success) tm = BareTime.Match(s);
-            if (!dm.Success && !tm.Success) return Fail("Say when: \"in 20 min\", \"at 9pm\" or \"tomorrow 8:00\".");
+            if (!dm.Success && !tm.Success && !dt.Success && !pm_.Success) return Fail("Say when: \"in 20 min\", \"at 9pm\", \"tomorrow 8:00\" or \"on 3 Dec at 9\".");
             string day = dm.Success ? Regex.Replace(dm.Groups["day"].Value.ToLowerInvariant(), @"\s+", " ") : null;
+            // the part of the day: "tomorrow morning", "in the afternoon", "this evening", "tonight"
+            string part = dm.Success && dm.Groups["part"].Success ? dm.Groups["part"].Value.ToLowerInvariant() : null;
+            if (part == null && day != null) part = day == "tonight" ? "night" : day == "this evening" ? "evening" : day == "this morning" ? "morning" : day == "this afternoon" ? "afternoon" : null;
+            if (part == null && pm_.Success) part = pm_.Groups["part"].Value.ToLowerInvariant();
+            else if (pm_.Success) pm_ = Match.Empty;   // "tomorrow morning ... in the evening": the first one counts, the other stays in the words
             int hour = -1, minute = 0; bool ap = false, pm = false, named = false;
             if (tm.Success)
             {
@@ -99,18 +121,30 @@ namespace HallowClock
                 else if (hour > 23) return Fail("Hours go up to 23.");
             }
             DateTime date = nowLocal.Date; bool weekday = false;
-            if (day == "tomorrow" || day == "tmrw") date = date.AddDays(1);
+            int dMon = 0, dDay = 0, dYear = 0;
+            if (dt.Success)
+            {
+                // 1.4: "on 3 Dec" - this year's, or next year's once it has gone (a year given = that one only)
+                dMon = MonthOf(dt.Groups["mon"].Value); dDay = int.Parse(dt.Groups["d"].Value, CultureInfo.InvariantCulture);
+                if (dt.Groups["y"].Success) dYear = int.Parse(dt.Groups["y"].Value, CultureInfo.InvariantCulture);
+                if (dMon < 1 || dDay < 1 || dDay > (dMon == 2 ? 29 : DateTime.DaysInMonth(2001, dMon))) return Fail("There's no " + dDay + " " + CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(Math.Max(1, dMon)) + ".");
+                var y = dYear > 0 ? dYear : nowLocal.Year;
+                while (dDay > DateTime.DaysInMonth(y, dMon)) { if (dYear > 0) return Fail("There's no 29 February in " + y + "."); y++; }   // 29 Feb: the next leap year
+                date = new DateTime(y, dMon, dDay);
+            }
+            else if (day == "tomorrow" || day == "tmrw") date = date.AddDays(1);
+            else if (day == "next week") date = date.AddDays(7);   // 1.4: the same weekday next week
             else if (day != null && day != "today" && day != "tonight" && !day.StartsWith("this"))
             {
                 DayOfWeek want; Enum.TryParse(day, true, out want); weekday = true;
                 int add = ((int)want - (int)date.DayOfWeek + 7) % 7; date = date.AddDays(add);
             }
-            bool evening = day == "tonight" || day == "this evening";
-            if (hour < 0) hour = evening ? (day == "tonight" ? 20 : 19) : 9;
+            bool evening = part != null && part != "morning";   // afternoon / evening / night: "at 7" = 19:00
+            if (hour < 0) hour = part != null ? PartHour(part) : 9;
             else if (!ap && !named)
             {
                 if (evening && hour < 12) hour += 12;
-                else if (day == null && hour >= 1 && hour <= 12)
+                else if (day == null && part == null && !dt.Success && hour >= 1 && hour <= 12)
                 {
                     // "at 9" with no am / pm: whichever 9 comes next
                     var a1 = date.AddHours(hour == 12 ? 12 : hour).AddMinutes(minute);        // morning (12 = noon)
@@ -122,14 +156,21 @@ namespace HallowClock
             var due = date.AddHours(hour).AddMinutes(minute);
             if (due <= nowLocal)
             {
-                if (day == null) due = due.AddDays(1);
+                if (dt.Success)
+                {
+                    if (dYear > 0) return Fail("That date has already gone.");
+                    var y = date.Year + 1; while (dDay > DateTime.DaysInMonth(y, dMon)) y++;
+                    due = new DateTime(y, dMon, dDay).AddHours(hour).AddMinutes(minute);   // 1.4: next year's
+                }
+                else if (day == null) due = due.AddDays(1);
                 else if (weekday) due = due.AddDays(7);
                 else return Fail("That time has already gone today.");
             }
+            if (due > nowLocal.AddYears(5)) return Fail("That's more than five years away.");
             r.Due = due; r.Ok = true;
-            // take both phrases out (the later one first, so the earlier index stays right)
+            // take the phrases out (the later one first, so the earlier index stays right)
             var cut = s;
-            var parts = new[] { dm, tm }.Where(x => x.Success).OrderByDescending(x => x.Index).ToList();
+            var parts = new[] { dt, dm, pm_, tm }.Where(x => x.Success).OrderByDescending(x => x.Index).ToList();
             int lastStart = int.MaxValue;
             foreach (var p in parts) { if (p.Index + p.Length <= lastStart) { cut = cut.Remove(p.Index, p.Length); lastStart = p.Index; } }
             r.When = string.Join(" ", parts.OrderBy(x => x.Index).Select(x => x.Value.Trim()));

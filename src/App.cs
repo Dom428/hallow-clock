@@ -26,14 +26,14 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyProduct("Hallow Clock")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("Timers, alarms, stopwatch and quick reminders that work around your games")]
-[assembly: AssemblyVersion("1.3.1.0")]
-[assembly: AssemblyFileVersion("1.3.1.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyFileVersion("1.4.0.0")]
 
 namespace HallowClock
 {
     public static class Program
     {
-        public const string Version = "1.3.1";
+        public const string Version = "1.4";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -449,6 +449,12 @@ namespace HallowClock
                         lock (Gate) return Ok(new Dictionary<string, object> { { "running", E.Watch.Running }, { "ms", (long)E.Watch.ElapsedMs(E.Now) }, { "laps", E.Watch.Laps.Count } });
                     }
                 case "list": lock (Gate) return Ok(ListData());
+                case "undo":   // 1.4: puts back the last timer / alarm / reminder removed (within ClockEngine.UndoSeconds)
+                    {
+                        string kind; lock (Gate) kind = E.Undo();
+                        if (kind == null) return "error nothing to undo";
+                        Ui(Refresh); return "ok " + kind;
+                    }
                 case "pause": case "resume": case "cancel": case "plus": case "reset":
                     {
                         if (arg == "") return "error use " + cmd + " <id>" + (cmd == "plus" ? " [minutes]" : "");

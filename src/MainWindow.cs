@@ -46,6 +46,12 @@ namespace HallowClock
             Ui.Prepare(this);
             Content = Build();
             Closing += (s, e) => { if (!closingForReal && !Snap.On) { e.Cancel = true; Hide(); } };
+            // 1.4: Ctrl+Z (outside a text box) = the undo bar's Undo
+            PreviewKeyDown += (s, e) =>
+            {
+                if (e.Key != Key.Z || Keyboard.Modifiers != ModifierKeys.Control || Keyboard.FocusedElement is TextBox) return;
+                if (UndoDelete() != null) e.Handled = true;
+            };
             Refresh();
         }
         public void Rebuild() { Background = Ui.Res("Bg"); Foreground = Ui.Res("Text"); Content = Build(); Refresh(); }
@@ -79,7 +85,8 @@ namespace HallowClock
             return string.Join(",", E.D.Timers.Select(t => t.Id + t.State + t.Label)) + "|" + string.Join(",", E.RingingNow().Select(a => a.Id)) + "|" +
                 string.Join(",", E.D.Reminders.Select(r => r.Id + r.DueTicks + r.Text)) + "|" +
                 string.Join(",", E.D.Alarms.Select(a => a.Id + a.On + a.NextTicks + a.SnoozeTicks + a.SkipTicks + a.Label + a.Sound + a.Ramp + a.EveryDays)) + "|" + E.Watch.Running + E.Watch.Laps.Count + "|" +
-                E.LocalNow.ToString("yyyyMMddHHmm", Inv) + Look.IsLight + "|" + editing + "|" + E.Pomodoro.On + E.Pomodoro.Phase + E.Pomodoro.Round + E.Pomodoro.TimerId;   // 1.3
+                E.LocalNow.ToString("yyyyMMddHHmm", Inv) + Look.IsLight + "|" + editing + "|" + E.Pomodoro.On + E.Pomodoro.Phase + E.Pomodoro.Round + E.Pomodoro.TimerId + "|" +   // 1.3
+                (E.LastDeleted == null ? "" : E.LastDeleted.Id + E.LastDeleted.AtUtc.Ticks);   // 1.4: the undo bar comes and goes
         }
 
         FrameworkElement Build()
@@ -145,6 +152,7 @@ namespace HallowClock
                 try
                 {
                     RingingStrip(sp);
+                    UndoStrip(sp);
                     switch (Page)
                     {
                         case "alarms": AlarmsPage(sp); break;
@@ -241,6 +249,36 @@ namespace HallowClock
                 u(); live.Add(u); txt.Children.Add(since);
                 d.Children.Add(txt); b.Child = d; into.Children.Add(b);
             }
+        }
+
+        // ---------------- 1.4: "Deleted timer "Tea". Undo" for ClockEngine.UndoSeconds after an x / Delete (every page)
+        public string UndoDelete() { string k; lock (c.Gate) k = E.Undo(); if (k != null) Refresh(); return k; }
+        string DeletedName(ClockEngine.Deleted u)
+        {
+            string n = null;
+            if (u.Timer != null) n = string.IsNullOrWhiteSpace(u.Timer.Label) ? T.Minutes(Math.Round(u.Timer.TotalSec / 60.0, 1)) + " min" : u.Timer.Label;
+            else if (u.Alarm != null) n = E.AlarmTitle(u.Alarm);
+            else if (u.Reminder != null) n = u.Reminder.Text;
+            if (n != null && n.Length > 40) n = n.Substring(0, 39) + "\u2026";
+            return n;
+        }
+        void UndoStrip(StackPanel into)
+        {
+            var u = E.LastDeleted; if (u == null) return;
+            var b = new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 7, 8, 7), Margin = new Thickness(0, 0, 0, 12) };
+            var d = new DockPanel();
+            var ic = Icons.Make("trash-can", 14, Ui.Res("Muted")); ic.Margin = new Thickness(0, 0, 12, 0); ic.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(ic, Dock.Left); d.Children.Add(ic);
+            var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var left = new TextBlock { FontSize = 11.5, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+            btns.Children.Add(left);
+            btns.Children.Add(Btn("Undo", "Put it back as it was (Ctrl+Z)", () => UndoDelete(), true));
+            var x = Ui.IconBtn("x", "Hide this", () => { lock (c.Gate) E.ForgetUndo(); Refresh(); }); x.VerticalAlignment = VerticalAlignment.Center; btns.Children.Add(x);
+            DockPanel.SetDock(btns, Dock.Right); d.Children.Add(btns);
+            var name = DeletedName(u);
+            d.Children.Add(new TextBlock { Text = "Deleted " + u.Kind + (string.IsNullOrEmpty(name) ? "" : " \u201C" + name + "\u201D") + ".", FontSize = 13, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
+            Action upd = () => { var s = Math.Max(0, Math.Ceiling(ClockEngine.UndoSeconds - (E.Now - u.AtUtc).TotalSeconds)); left.Text = s + " s"; };
+            upd(); live.Add(upd);
+            b.Child = d; into.Children.Add(b);
         }
 
         // ---------------- Timers
@@ -553,7 +591,7 @@ namespace HallowClock
             var card = new StackPanel();
             card.Children.Add(Ui.Label("REMIND ME"));
             var row = new DockPanel();
-            var box = new TextBox { Text = remindText, Style = Ui.St("Field"), ToolTip = "in 20 min stretch  ·  at 9pm call mum  ·  tomorrow 8:00 bins out", VerticalAlignment = VerticalAlignment.Center };
+            var box = new TextBox { Text = remindText, Style = Ui.St("Field"), ToolTip = "in 20 min stretch  ·  at 9pm call mum  ·  tomorrow 8:00 bins out  ·  tomorrow morning gym  ·  on 3 Dec at 9 dentist",VerticalAlignment = VerticalAlignment.Center };
             var preview = new TextBlock { FontSize = 12, Foreground = Ui.Res("Muted"), Margin = new Thickness(2, 8, 0, 0), TextWrapping = TextWrapping.Wrap };
             Action show = () =>
             {

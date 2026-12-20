@@ -49,6 +49,10 @@ namespace HallowClock
                 edit("reminders", c.E.D.Reminders.OrderBy(r => r.DueTicks).Skip(1).First().Id, "reminder-edit");
                 c.E.Dismiss(null);
                 shot("timers", "timers-quiet");
+                // 1.4: the undo bar just after a delete (Tea removed), full width and the narrowest; then Tea comes back
+                c.E.Cancel(c.E.D.Timers.First(t => t.Label == "Tea").Id);
+                shot("timers", "undo"); mw.Go("timers"); Snap.Save(mw, Path.Combine(dir, "undo-narrow-" + look + ".png"), mw.MinWidth, 0);
+                c.E.Undo();
                 // 1.3: a pomodoro running (its card + its timer) and on a break; the new Settings cards with the hotkeys on (one taken by another app)
                 Action<string, string> both = (page, name) => { shot(page, name); mw.FormMessage = null; mw.Go(page); Snap.Save(mw, Path.Combine(dir, name + "-narrow-" + look + ".png"), mw.MinWidth, 0); };
                 var pt = c.E.StartPomodoro(); pt.EndTicks = T.Utc(pt.EndTicks).AddSeconds(-(7 * 60 + 12)).Ticks;   // 7:12 into the first focus round

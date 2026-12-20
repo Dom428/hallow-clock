@@ -2,6 +2,19 @@
 
 Timers, alarms, a stopwatch and quick reminders that **work around your games**. A Hallow family app for Windows 10 / 11.
 
+**What's new in 1.4:**
+- **Undo delete**: after the x / Delete on a timer, alarm or reminder, a "Deleted timer "Tea". Undo" bar shows at the top of the
+  window for 8 seconds (Undo, or Ctrl+Z outside a text box; pipe `undo`). Undo puts it back exactly as it was: same place in the
+  list, same settings, and a running timer is still counting (it never stopped). While it's deleted it can't ring; if its time
+  came in those few seconds, it rings as soon as it's back. Only the last delete can be undone. Deleting a pomodoro's timer and
+  undoing it starts the pomodoro again where it was.
+- **More reminder sentences**: `in the morning` (9:00), `in the afternoon` (15:00), `in the evening` (19:00), `tonight` (20:00,
+  as before), `this afternoon`, `tomorrow morning` / `afternoon` / `evening` / `night`, `friday morning`, `next week` (the same
+  weekday next week, 9:00 unless a time is given: `next week at 3pm`), and dates: `on 3 Dec at 9`, `on 24 December`,
+  `the 3rd of December`, `on Dec 3`, `on 3 Dec 2027`. With a part of the day, "at 7" means 7 in that part (`at 7 in the evening`
+  = 19:00). A time that has gone rolls to the next one, as before (`in the morning` at 14:00 = tomorrow 9:00; `on 28 Nov at 9`
+  once that's gone = next year's). "this morning" / "today" after the time has gone still say so.
+
 **What's new in 1.3.1:** Questions and messages (like "Install Hallow Clock v1.4 now?") show as Hallow's own card over the
 window, in light or dark, with clear buttons ("Install update" / "Not now") instead of a plain Windows Yes / No box. Esc or Enter
 picks the safe choice; nothing else changes.
@@ -49,7 +62,8 @@ and a slim status bar. Same features, settings, pipe commands and status.json.
   days or zone switches the alarm on and drops a snooze or skip; changing only the name, sound or gentle wake keeps the rest.
 - **Stopwatch** with laps (fastest / slowest marked). Keeps counting with the window closed.
 - **Quick reminders** typed the way you'd say them: `in 30 min to stretch`, `in 1h30 pizza`, `20m tea`, `at 9pm call mum`,
-  `tomorrow 8:00 bins out`, `friday at 6pm pay rent`, `tonight at 10 check the oven`. A live preview shows what was understood.
+  `tomorrow 8:00 bins out`, `friday at 6pm pay rent`, `tonight at 10 check the oven`; 1.4: `tomorrow morning gym`,
+  `call mum in the evening`, `next week dentist`, `on 3 Dec at 9 dentist`, `on 24 December`. A live preview shows what was understood.
   Parsed on this PC - no online service. Edit a reminder (pen): new words and / or a new time ("at 9pm"; blank keeps it).
 - **World clocks** from Windows' own time zone list (no internet), with the difference from you and "summer time" when it applies.
 - **Mini timer overlay** (optional): running timers and the stopwatch in a small always-on-top box. Click-through, never takes
@@ -112,7 +126,7 @@ Only this Windows user can open the pipe; never over the network. `--cmd` prints
 
 | Command | Reply |
 |---|---|
-| `ping` | `ok {"app":"Clock","version":"1.3","look":"dark"}` |
+| `ping` | `ok {"app":"Clock","version":"1.4","look":"dark"}` |
 | `status` | `ok` + the same JSON as status.json |
 | `open [timers\|alarms\|stopwatch\|reminders\|clocks\|settings]` | `ok` |
 | `timer <minutes> [label]` | `ok {"id":"t3","seconds":600}` - starts a new timer (minutes 0.1-6000, `2.5` ok) |
@@ -121,6 +135,7 @@ Only this Windows user can open the pipe; never over the network. `--cmd` prints
 | `stopwatch [start\|stop\|lap\|reset]` | `ok {"running":true,"ms":12345,"laps":2}` |
 | `list` | `ok {"timers":[...],"alarms":[...],"reminders":[...],"stopwatch":{...},"ringing":[...]}` - **with** labels (this user's pipe only) |
 | `pause\|resume\|plus\|reset\|cancel <id>` | `ok` (`plus` = +1 min, `plus <id> 5` = +5 min; `cancel` also removes reminders / alarms) |
+| `undo` | `ok timer` / `ok alarm` / `ok reminder` - puts back the last one removed, within 8 s (1.4); `error nothing to undo` |
 | `quick <minutes>` | `ok {"id":"t3","extended":true,"seconds":540}` - more time on the ringing / next timer, or a new timer when none runs |
 | `rename <id> <name>` | `ok` - a timer's or alarm's name, or a reminder's words (same id) |
 | `skip\|unskip <alarm id>` | `ok {"next":"2026-12-01T07:00:00"}` - skip the next ring of a repeating alarm / put it back |
@@ -184,7 +199,7 @@ pipe only.
   clock.json, status.json, crashes\). Add `hallowclock` to the close-apps list.
 - **Hallow Remote**: pipe commands `timer <min> [label]`, `remind <min> <text>` / `remind <sentence>`, `stopwatch start|stop|lap|reset`,
   `list`, `dismiss`, `snooze`, `pause|resume|plus|cancel <id>`; 1.2 adds `quick <min>`, `rename <id> <name>`, `skip|unskip <id>`,
-  `duplicate <id>`, `sound <id> <tone>`; 1.3 adds `pomodoro start|stop|next|status`. `list` carries labels for the phone; `status`
+  `duplicate <id>`, `sound <id> <tone>`; 1.3 adds `pomodoro start|stop|next|status`; 1.4 adds `undo` (optional, within 8 s of a `cancel`). `list` carries labels for the phone; `status`
   doesn't. 1.3: Remote 1.30 takes `clock-ring` (above) and turns it into a phone notice.
 - **Hallow Overlay**: an optional "next timer" line reading status.json as described above (done in Hallow Overlay 1.26).
 - **Hallow Setup**: nothing new in 1.3 (same files, same `--tray`, no registry writes of its own - the hotkeys aren't stored in

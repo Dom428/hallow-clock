@@ -421,6 +421,7 @@ namespace HallowClock
                 }
             // nobody answered for a while: it stops ringing by itself
             lock (Ringing) if (Ringing.RemoveAll(x => (now - x.FiredUtc).TotalMinutes >= AutoDismissMinutes) > 0) changed = true;
+            if (lastDeleted != null && LastDeleted == null) changed = true;   // 1.4: the undo bar's time is up
             foreach (var f in fired) { lock (Ringing) Ringing.Add(f); var h = Fired; if (h != null) try { h(f); } catch { } }
             if (changed || fired.Count > 0) Change();
             return fired;
@@ -479,10 +480,57 @@ namespace HallowClock
         public bool ResetTimer(string id) { var t = Timer(id); if (t == null) return false; t.Reset(); DismissItem(id); Change(); return true; }
         public bool Cancel(string id)
         {
-            if (D.Pomodoro.On && string.Equals(D.Pomodoro.TimerId, id, StringComparison.OrdinalIgnoreCase)) { D.Pomodoro.On = false; D.Pomodoro.TimerId = null; }   // 1.3: its timer removed = the pomodoro stops
+            // 1.4: what's removed is kept for UndoSeconds (the window's "Deleted timer. Undo" bar, pipe "undo"); out of the lists it
+            // can't ring, and Undo puts it back where it was, as it was (a running timer's end time is untouched, so it kept counting)
+            var u = new Deleted { AtUtc = Now };
+            u.Index = D.Timers.FindIndex(t => string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase));
+            if (u.Index >= 0) { u.Kind = Kinds.Timer; u.Timer = D.Timers[u.Index]; }
+            else
+            {
+                u.Index = D.Alarms.FindIndex(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase));
+                if (u.Index >= 0) { u.Kind = Kinds.Alarm; u.Alarm = D.Alarms[u.Index]; }
+                else
+                {
+                    u.Index = D.Reminders.FindIndex(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase));
+                    if (u.Index >= 0) { u.Kind = Kinds.Reminder; u.Reminder = D.Reminders[u.Index]; }
+                }
+            }
+            if (D.Pomodoro.On && string.Equals(D.Pomodoro.TimerId, id, StringComparison.OrdinalIgnoreCase)) { D.Pomodoro.On = false; D.Pomodoro.TimerId = null; u.Pomodoro = true; }   // 1.3: its timer removed = the pomodoro stops
             var n = D.Timers.RemoveAll(t => string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase)) + D.Reminders.RemoveAll(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase))
                 + D.Alarms.RemoveAll(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase));
+            if (u.Kind != null) lastDeleted = u;
             DismissItem(id); if (n > 0) Change(); return n > 0;
+        }
+
+        // ---- 1.4 undo delete: only the last delete, for UndoSeconds
+        public class Deleted
+        {
+            public string Kind; public int Index; public DateTime AtUtc; public bool Pomodoro;
+            public ClockTimer Timer; public Alarm Alarm; public Reminder Reminder;
+            public string Id { get { return Timer != null ? Timer.Id : Alarm != null ? Alarm.Id : Reminder != null ? Reminder.Id : null; } }
+        }
+        public const double UndoSeconds = 8;
+        Deleted lastDeleted;
+        // the delete that can still be undone (null = none, or its time is up)
+        public Deleted LastDeleted
+        {
+            get { if (lastDeleted != null && (Now - lastDeleted.AtUtc).TotalSeconds > UndoSeconds) lastDeleted = null; return lastDeleted; }
+        }
+        public void ForgetUndo() { if (lastDeleted != null) { lastDeleted = null; Change(); } }
+        // puts the last deleted item back: same place in its list, same settings. Returns its kind ("timer" / "alarm" / "reminder"),
+        // null = nothing to undo. Anything that came due in the few seconds it was gone rings on the next tick.
+        public string Undo()
+        {
+            var u = LastDeleted; if (u == null) return null;
+            lastDeleted = null;
+            if (u.Timer != null)
+            {
+                if (Timer(u.Timer.Id) == null) D.Timers.Insert(Math.Max(0, Math.Min(u.Index, D.Timers.Count)), u.Timer);
+                if (u.Pomodoro && !D.Pomodoro.On) { D.Pomodoro.On = true; D.Pomodoro.TimerId = u.Timer.Id; }
+            }
+            else if (u.Alarm != null) { if (AlarmById(u.Alarm.Id) == null) D.Alarms.Insert(Math.Max(0, Math.Min(u.Index, D.Alarms.Count)), u.Alarm); }
+            else if (u.Reminder != null) { if (ReminderById(u.Reminder.Id) == null) D.Reminders.Insert(Math.Max(0, Math.Min(u.Index, D.Reminders.Count)), u.Reminder); }
+            Change(); return u.Kind;
         }
 
         // ---- 1.3 the pomodoro: focus (PomoFocus min) and short breaks (PomoShort) for PomoRounds rounds, then a long break (PomoLong),
