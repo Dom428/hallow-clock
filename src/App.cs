@@ -26,14 +26,14 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyProduct("Hallow Clock")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("Timers, alarms, stopwatch and quick reminders that work around your games")]
-[assembly: AssemblyVersion("1.4.0.0")]
-[assembly: AssemblyFileVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
+[assembly: AssemblyFileVersion("1.5.0.0")]
 
 namespace HallowClock
 {
     public static class Program
     {
-        public const string Version = "1.4";
+        public const string Version = "1.5";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -101,6 +101,9 @@ namespace HallowClock
         public Func<List<Mon>> MonitorsNow;
         public Func<List<Mon>, Mon> GameMonitorNow;
         public Func<bool> ToastsWork;
+        public Func<bool> LockedNow;                     // 1.5: the PC is locked (the Missed list)
+        public Func<double> IdleSecondsNow;              // 1.5: no keyboard / mouse for this long
+        bool lockedCached;
         public readonly List<Route> Routes = new List<Route>();   // what the last alerts did (tests, the window's "last alert" line)
         public readonly GameWatcher Games;
         WF.NotifyIcon tray; WF.ContextMenuStrip trayMenu;
@@ -123,7 +126,7 @@ namespace HallowClock
             else if (fake) { var rn = new RecordingNotifier(); rn.Echo = s => LogLine("alert: " + s); N = rn; }
             else N = new ScreenNotifier(this);
             Games = new GameWatcher(fake ? (IProcessSource)new FakeProcesses() : new RealProcesses());
-            if (fake) { GamingNow = () => false; MonitorsNow = () => Monitors.Parse("\\\\.\\DISPLAY1 0 0 2560 1440 primary"); GameMonitorNow = m => null; ToastsWork = () => false; }
+            if (fake) { GamingNow = () => false; MonitorsNow = () => Monitors.Parse("\\\\.\\DISPLAY1 0 0 2560 1440 primary"); GameMonitorNow = m => null; ToastsWork = () => false; LockedNow = () => false; IdleSecondsNow = () => 0; }
             else
             {
                 Games.FindRoots();
@@ -131,7 +134,18 @@ namespace HallowClock
                 MonitorsNow = Monitors.All;
                 GameMonitorNow = Monitors.Foreground;
                 ToastsWork = () => Toasts.State() == ToastState.On;
+                LockedNow = () => lockedCached;
+                IdleSecondsNow = Native.IdleSeconds;
             }
+            // 1.5: who's not there right now, for the Missed list (locked, a game, or no input for a while)
+            E.Presence = () =>
+            {
+                bool l = false, g = false; double idle = 0;
+                try { l = LockedNow(); } catch { }
+                try { g = GamingNow(); } catch { }
+                try { idle = IdleSecondsNow(); } catch { }
+                return AwayLog.Presence(l, g, idle);
+            };
             E.Fired += a => Deliver(a);
             E.Changed += () => dirty = true;
             // 1.3: hotkeys - a recording stand-in in tests, test mode and --snap (never a real RegisterHotKey there)
@@ -189,15 +203,37 @@ namespace HallowClock
                 var games = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) }; games.Tick += (s, e) => PollGames(); games.Start(); PollGames();
                 SystemEvents.PowerModeChanged += OnPower;
                 SystemEvents.TimeChanged += OnTimeChanged;
+                SystemEvents.SessionSwitch += OnSession;   // 1.5: locked / unlocked (the Missed list)
             }
             WriteStatus();
             DateTime lastCheck;
             if (!Paths.TestMode && (!DateTime.TryParse(S.LastUpdateCheck, CultureInfo.InvariantCulture, DateTimeStyles.None, out lastCheck) || (DateTime.Now - lastCheck).TotalHours > 20)) CheckForUpdate(false);
+            CheckBack();   // 1.5: rang while Hallow Clock was closed and you're here: said once
             if (!hidden) OpenMain(null);
             else if (!Paths.TestMode && !S.TrayHintShown) { S.TrayHintShown = true; S.Save(); Balloon("Hallow Clock", "Running in the tray - click the icon for timers, alarms and the stopwatch."); }
             ShowCrashNotice();
         }
         void OnPower(object s, PowerModeChangedEventArgs e) { if (e.Mode == PowerModes.Resume) Ui(() => { lock (Gate) { E.Resumed(); E.Tick(); } }); }
+        void OnSession(object s, SessionSwitchEventArgs e)
+        {
+            if (e.Reason == SessionSwitchReason.SessionLock || e.Reason == SessionSwitchReason.ConsoleDisconnect) lockedCached = true;
+            else if (e.Reason == SessionSwitchReason.SessionUnlock || e.Reason == SessionSwitchReason.ConsoleConnect) lockedCached = false;
+        }
+        // 1.5: back (unlocked, the game closed, the mouse moved) with rings you didn't see: say it once - a balloon (or Hallow Hub's
+        // notice) "2 alarms and 1 timer rang while you were away", and the window's bar until you look at the Missed page
+        public string LastBack;   // what was said last (tests, test mode's log)
+        public int BackTold;      // how many times
+        public bool CheckBack()
+        {
+            List<AwayEntry> l;
+            lock (Gate) { if (E.PresenceNow() != null) return false; l = E.TakeUntold(); }
+            if (l.Count == 0) return false;
+            LastBack = AwayLog.Summary(l); BackTold++;
+            if (!SnapMode) { balloonPage = "missed"; Balloon("While you were away", LastBack + " See them under Missed in Hallow Clock."); }
+            Refresh();
+            return true;
+        }
+        string balloonPage;
         void OnTimeChanged(object s, EventArgs e) { Ui(() => { try { TimeZoneInfo.ClearCachedData(); } catch { } lock (Gate) E.Rezone(); if (Main != null) Main.Refresh(); }); }
         void PollGames()
         {
@@ -216,6 +252,7 @@ namespace HallowClock
             if (exiting) return;
             ticks++;
             lock (Gate) E.Tick();
+            if (ticks % 2 == 0) CheckBack();   // 1.5
             if (Main != null && Main.IsVisible) Main.Tick();
             if (overlay != null) overlay.Update();
             if (ticks % 2 == 0 && tray != null) tray.Text = TrayText();
@@ -346,7 +383,7 @@ namespace HallowClock
             tray = new WF.NotifyIcon { Text = "Hallow Clock", ContextMenuStrip = trayMenu, Visible = true };
             try { tray.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Program.ExePath); } catch { }
             tray.MouseClick += (s, e) => { if (e.Button == WF.MouseButtons.Left) Ui(() => OpenMain(null)); };
-            tray.BalloonTipClicked += (s, e) => Ui(() => OpenMain(null));
+            tray.BalloonTipClicked += (s, e) => Ui(() => { var p = balloonPage; balloonPage = null; OpenMain(p); });   // 1.5: "while you were away" opens the Missed page
             FillTrayMenu();
         }
         void FillTrayMenu()
@@ -392,7 +429,7 @@ namespace HallowClock
 
         // ================================================================ the family pipe
         static string Ok(Dictionary<string, object> d) { return "ok " + Family.Json(d); }
-        public static readonly string[] PageIds = { "timers", "alarms", "stopwatch", "reminders", "clocks", "settings" };
+        public static readonly string[] PageIds = { "timers", "alarms", "stopwatch", "reminders", "clocks", "missed", "settings" };   // 1.5: missed
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         public static bool Minutes(string s, out double min)
         {
@@ -611,7 +648,7 @@ namespace HallowClock
                         AfterAnswer(before); Flash("hourglass-half", on ? "Pomodoro stopped" : "Pomodoro started - " + S.PomoFocus + " min focus", 2.5); Refresh(); return null;
                     }
                 case "overlay": S.Overlay = !S.Overlay; S.Save(); OverlayChanged(); return null;
-                case "alarms": case "reminders": case "settings": case "timers": case "stopwatch-page": case "clocks": OpenMain(id == "stopwatch-page" ? "stopwatch" : id); return null;
+                case "alarms": case "reminders": case "settings": case "timers": case "stopwatch-page": case "clocks": case "missed": OpenMain(id == "stopwatch-page" ? "stopwatch" : id); return null;
             }
             return "unknown item";
         }
@@ -664,7 +701,7 @@ namespace HallowClock
             try { SaveNow(); } catch { }
             try { Family.WriteStatus(StatusJson()); } catch { }
             Family.Stopping = true;
-            if (!Paths.TestMode) { try { SystemEvents.PowerModeChanged -= OnPower; SystemEvents.TimeChanged -= OnTimeChanged; } catch { } }
+            if (!Paths.TestMode) { try { SystemEvents.PowerModeChanged -= OnPower; SystemEvents.TimeChanged -= OnTimeChanged; SystemEvents.SessionSwitch -= OnSession; } catch { } }
             try { Keys.Off(); } catch { }   // 1.3: the hotkeys go with it
             var sn = N as ScreenNotifier; if (sn != null) sn.CloseAll();
             if (overlay != null) overlay.Close();

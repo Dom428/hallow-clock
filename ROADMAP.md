@@ -1,6 +1,16 @@
 # Hallow Clock - roadmap
 
-## 1.4 (this)
+## 1.5 (this)
+- **Missed list** ("while you were away"): what rang while the PC was locked / asleep, Hallow Clock wasn't running, a game was in
+  front, nobody touched the PC for 5 min, or nobody answered for 15 min. Said once when you're back (tray balloon / Hub notice that
+  opens the list; a "See them" bar in the window until you've looked), its own Missed page (newest first, why, when, due) with a
+  count on its tab and Clear the list. clock.json only, last 24 h (at most 100) - not in status.json, the pipe or to Remote.
+  Pipe `open missed`.
+- **Sentences**: "the day after tomorrow", "in 2 weeks" / "in a week" / "in a fortnight" (+ "in 2 weeks at 9", "in 3 days at 8am"),
+  "friday next week" / "next week friday" / "next week on friday" / "friday of next week" (Monday-to-Sunday weeks). Tested with a
+  Friday / weekend / Monday today, month and year ends, 29 Feb, UK and US DST.
+
+## 1.4
 - **Undo delete** for timers / alarms / reminders: a "Deleted timer "Tea". Undo" bar for 8 s after the x / Delete (every page;
   Ctrl+Z; pipe `undo`). Same place in the list, same settings, a running timer still counting; while deleted nothing rings (a
   time that came in the gap rings once it's back). Only the last delete. Undoing a pomodoro's timer restarts the pomodoro.
@@ -53,5 +63,6 @@
   and the phone app skips them.
 - Check by hand: the hotkeys in real games (a combo held by another app, a game that grabs the keyboard), the phone notice end to end
   on a real phone.
-- **Missed list**: a small "while you were away" history (local only, last 24 h).
-- Sentences: "friday next week", "in 2 weeks", "the day after tomorrow".
+- ~~**Missed list**: a small "while you were away" history (local only, last 24 h).~~ Done in 1.5.
+- ~~Sentences: "friday next week", "in 2 weeks", "the day after tomorrow".~~ Done in 1.5.
+- Check by hand: the Missed list's lock / idle detection on a real PC (lock with Win+L while a timer runs; leave the PC 5 min).

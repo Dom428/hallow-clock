@@ -2,6 +2,23 @@
 
 Timers, alarms, a stopwatch and quick reminders that **work around your games**. A Hallow family app for Windows 10 / 11.
 
+**What's new in 1.5:**
+- **Missed list** ("while you were away"): timers, alarms and reminders that rang while you weren't there to see them - the PC
+  was locked or asleep, Hallow Clock wasn't running, a game was in front (so it was only a quiet banner), nobody touched the PC
+  for 5 minutes, or it rang for 15 minutes with no answer. When you're back (unlocked, the game closed, the mouse moved) Hallow
+  Clock says it once ("2 alarms and 1 timer rang while you were away.") in a tray balloon (or Hallow Hub's notice; click it for the
+  list), and the window shows a "See them" bar until you've looked. The new **Missed** page lists each one, newest first, with
+  why and when (and when it was due, if it rang late); "Missed (3)" on its tab counts the ones you haven't seen; Clear the list.
+  Kept in clock.json **on this PC only, for 24 hours** - never in status.json, never over the pipe, never sent to Hallow Remote or
+  your phone. Pipe `open missed`.
+- **More reminder sentences**: `the day after tomorrow` (9:00 unless a time is given: `the day after tomorrow at 3pm`, `... morning`),
+  `in 2 weeks` / `in two weeks` / `in a week` / `in a fortnight` (the same time then, like `in 3 days`) and, with a time,
+  `in 2 weeks at 9` (that day at 09:00; also `in 3 days at 8am`, `in a week in the evening`), `friday next week` / `next week friday`
+  / `next week on friday` / `friday of next week` (that day in next week, 9:00 unless a time is given). Weeks go Monday to Sunday,
+  so on a Friday "friday next week" is a week today, and on a Saturday or Sunday it's the coming Friday. Month and year ends, 29
+  February and DST changes are handled like every other time (the wall-clock time stays; a time the clocks skip rings when they
+  jump).
+
 **What's new in 1.4:**
 - **Undo delete**: after the x / Delete on a timer, alarm or reminder, a "Deleted timer "Tea". Undo" bar shows at the top of the
   window for 8 seconds (Undo, or Ctrl+Z outside a text box; pipe `undo`). Undo puts it back exactly as it was: same place in the
@@ -63,8 +80,11 @@ and a slim status bar. Same features, settings, pipe commands and status.json.
 - **Stopwatch** with laps (fastest / slowest marked). Keeps counting with the window closed.
 - **Quick reminders** typed the way you'd say them: `in 30 min to stretch`, `in 1h30 pizza`, `20m tea`, `at 9pm call mum`,
   `tomorrow 8:00 bins out`, `friday at 6pm pay rent`, `tonight at 10 check the oven`; 1.4: `tomorrow morning gym`,
-  `call mum in the evening`, `next week dentist`, `on 3 Dec at 9 dentist`, `on 24 December`. A live preview shows what was understood.
+  `call mum in the evening`, `next week dentist`, `on 3 Dec at 9 dentist`, `on 24 December`; 1.5: `the day after tomorrow`,
+  `in 2 weeks at 9 dentist`, `friday next week pay rent`. A live preview shows what was understood.
   Parsed on this PC - no online service. Edit a reminder (pen): new words and / or a new time ("at 9pm"; blank keeps it).
+- **Missed** (1.5): what rang while you were away (locked, asleep, not running, in a game, away from the PC, no answer), the last
+  24 hours, on this PC only.
 - **World clocks** from Windows' own time zone list (no internet), with the difference from you and "summer time" when it applies.
 - **Mini timer overlay** (optional): running timers and the stopwatch in a small always-on-top box. Click-through, never takes
   focus, only in a corner you pick (top-right by default) on the monitor you pick - it can't be put over the middle of a screen.
@@ -126,9 +146,9 @@ Only this Windows user can open the pipe; never over the network. `--cmd` prints
 
 | Command | Reply |
 |---|---|
-| `ping` | `ok {"app":"Clock","version":"1.4","look":"dark"}` |
+| `ping` | `ok {"app":"Clock","version":"1.5","look":"dark"}` |
 | `status` | `ok` + the same JSON as status.json |
-| `open [timers\|alarms\|stopwatch\|reminders\|clocks\|settings]` | `ok` |
+| `open [timers\|alarms\|stopwatch\|reminders\|clocks\|missed\|settings]` | `ok` (`missed`: 1.5) |
 | `timer <minutes> [label]` | `ok {"id":"t3","seconds":600}` - starts a new timer (minutes 0.1-6000, `2.5` ok) |
 | `remind <minutes> <text>` | `ok {"id":"r2","due":"2026-11-28T21:40:00"}` |
 | `remind <sentence>` | same - `remind in 20 min to stretch`, `remind at 9pm call mum`, `remind tomorrow 8:00 bins` |
@@ -199,7 +219,7 @@ pipe only.
   clock.json, status.json, crashes\). Add `hallowclock` to the close-apps list.
 - **Hallow Remote**: pipe commands `timer <min> [label]`, `remind <min> <text>` / `remind <sentence>`, `stopwatch start|stop|lap|reset`,
   `list`, `dismiss`, `snooze`, `pause|resume|plus|cancel <id>`; 1.2 adds `quick <min>`, `rename <id> <name>`, `skip|unskip <id>`,
-  `duplicate <id>`, `sound <id> <tone>`; 1.3 adds `pomodoro start|stop|next|status`; 1.4 adds `undo` (optional, within 8 s of a `cancel`). `list` carries labels for the phone; `status`
+  `duplicate <id>`, `sound <id> <tone>`; 1.3 adds `pomodoro start|stop|next|status`; 1.4 adds `undo` (optional, within 8 s of a `cancel`); 1.5 adds `open missed` (the Missed list itself stays on the PC). `list` carries labels for the phone; `status`
   doesn't. 1.3: Remote 1.30 takes `clock-ring` (above) and turns it into a phone notice.
 - **Hallow Overlay**: an optional "next timer" line reading status.json as described above (done in Hallow Overlay 1.26).
 - **Hallow Setup**: nothing new in 1.3 (same files, same `--tray`, no registry writes of its own - the hotkeys aren't stored in
@@ -216,7 +236,7 @@ pipe only.
 .\tools\make-icon.ps1 # src\hallow.ico
 ```
 
-Tests (419) run in **test mode** (`HALLOW_CLOCK_TESTDIR` = a temp folder): a **fake clock** for every time-based check and a
+Tests (660) run in **test mode** (`HALLOW_CLOCK_TESTDIR` = a temp folder): a **fake clock** for every time-based check and a
 **recording notifier** - no toasts, no sounds, no windows on screen, no tray, its own pipe name and mutex, no update check, no
 installed Hallow app started. Covered: timer maths incl. pause / resume / +1 min, stopwatch laps, alarm scheduling (weekdays,
 once, UK and US DST gaps and repeats, other time zones, the PC changing zone), sleep / wake and restart catch-up with notes,
@@ -231,6 +251,10 @@ not starting by itself, saved / older files, the pipe, the menu, status), the li
 also missed notes, switched off, Remote not running / refusing, never in --snap, never the words in the log, test mode only reaches
 Remote's `.test` pipe), the hotkeys (off by default; Ctrl+Alt+Shift only; dismiss / snooze during a game; a combo another app holds;
 unregistered when switched off or quitting - only ever on a recording stand-in, never a real RegisterHotKey), and the new cards
+drawn in dark and light, full width and narrow. 1.4: undo delete and the new sentences. 1.5: the Missed list (each reason through
+stand-ins for the lock, a game and idle time - never the real session; listed once, said once when you're back and not before, the
+24 h limit to the second, at most 100, saved / 1.4 files, never in status.json or `list`) and the new sentences (each form with a
+Friday / Saturday / Sunday / Monday today, month and year ends, 29 February, the UK and US DST changes), the Missed page and its bar
 drawn in dark and light, full width and narrow. Files a test makes are deleted by name.
 
 Package: `package\` (`INSTALL.bat`, `Install.ps1`, `Uninstall.ps1`, `README.txt`, `HallowClock.exe`, Font Awesome licence).

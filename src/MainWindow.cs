@@ -19,7 +19,7 @@ namespace HallowClock
     {
         readonly Controller c; ClockEngine E { get { return c.E; } } ClockSettings S { get { return c.S; } }
         public string Page = "timers";
-        static readonly string[] PageNames = { "Timers", "Alarms", "Stopwatch", "Reminders", "World clocks", "Settings" };
+        static readonly string[] PageNames = { "Timers", "Alarms", "Stopwatch", "Reminders", "World clocks", "Missed", "Settings" };   // 1.5: Missed
         ContentControl body; StackPanel nav; ScrollViewer scroll;
         bool closingForReal; string shape;
         readonly List<Action> live = new List<Action>();   // updated twice a second without rebuilding the page
@@ -56,7 +56,7 @@ namespace HallowClock
         }
         public void Rebuild() { Background = Ui.Res("Bg"); Foreground = Ui.Res("Text"); Content = Build(); Refresh(); }
         public void CloseForReal() { closingForReal = true; Close(); }
-        public void Go(string page) { if (Controller.PageIds.Contains(page)) { if (page != Page) { FormMessage = null; editing = null; editMessage = null; } Page = page; } Refresh(); }
+        public void Go(string page) { if (Controller.PageIds.Contains(page)) { if (page != Page) { FormMessage = null; editing = null; editMessage = null; } Page = page; } if (Page == "missed") lock (c.Gate) E.SeeAway(); Refresh(); }
         // 1.2: open the editor for a timer (rename), an alarm or a reminder, in its own card / row
         public void Edit(string id)
         {
@@ -86,7 +86,8 @@ namespace HallowClock
                 string.Join(",", E.D.Reminders.Select(r => r.Id + r.DueTicks + r.Text)) + "|" +
                 string.Join(",", E.D.Alarms.Select(a => a.Id + a.On + a.NextTicks + a.SnoozeTicks + a.SkipTicks + a.Label + a.Sound + a.Ramp + a.EveryDays)) + "|" + E.Watch.Running + E.Watch.Laps.Count + "|" +
                 E.LocalNow.ToString("yyyyMMddHHmm", Inv) + Look.IsLight + "|" + editing + "|" + E.Pomodoro.On + E.Pomodoro.Phase + E.Pomodoro.Round + E.Pomodoro.TimerId + "|" +   // 1.3
-                (E.LastDeleted == null ? "" : E.LastDeleted.Id + E.LastDeleted.AtUtc.Ticks);   // 1.4: the undo bar comes and goes
+                (E.LastDeleted == null ? "" : E.LastDeleted.Id + E.LastDeleted.AtUtc.Ticks) + "|" +   // 1.4: the undo bar comes and goes
+                string.Join(",", E.D.Away.Select(x => x.AlertId + x.FiredTicks + x.Seen));   // 1.5: the Missed list and its bar
         }
 
         FrameworkElement Build()
@@ -143,7 +144,14 @@ namespace HallowClock
                 string now; lock (c.Gate) now = Shape();
                 if (now == shape || Page == "settings") { lock (c.Gate) foreach (var a in live) try { a(); } catch { } return; }
             }
-            foreach (var b in nav.Children.OfType<ToggleButton>()) b.IsChecked = (string)b.Tag == Page; if (gear != null) gear.IsChecked = Page == "settings";
+            if (Page == "missed" && (IsVisible || Snap.On)) lock (c.Gate) E.SeeAway();   // looking at the list = seen (also what rings while it's open)
+            int unseen; lock (c.Gate) unseen = E.AwayUnseen();
+            foreach (var b in nav.Children.OfType<ToggleButton>())
+            {
+                b.IsChecked = (string)b.Tag == Page;
+                if ((string)b.Tag == "missed") b.Content = unseen > 0 ? "Missed (" + unseen + ")" : "Missed";   // 1.5
+            }
+            if (gear != null) gear.IsChecked = Page == "settings";
             live.Clear(); if (navClock != null) live.Add(navClock);
             var sp = new StackPanel { Margin = new Thickness(26, 20, 26, 26) };
             lock (c.Gate)
@@ -153,8 +161,10 @@ namespace HallowClock
                 {
                     RingingStrip(sp);
                     UndoStrip(sp);
+                    AwayStrip(sp);   // 1.5
                     switch (Page)
                     {
+                        case "missed": MissedPage(sp); break;
                         case "alarms": AlarmsPage(sp); break;
                         case "stopwatch": StopwatchPage(sp); break;
                         case "reminders": RemindersPage(sp); break;
@@ -280,6 +290,57 @@ namespace HallowClock
             upd(); live.Add(upd);
             b.Child = d; into.Children.Add(b);
         }
+
+        // ---------------- 1.5: "While you were away: 2 alarms rang. See them" on every page until you look at the Missed list
+        void AwayStrip(StackPanel into)
+        {
+            if (Page == "missed") return;
+            var l = E.AwayList().Where(y => !y.Seen).ToList(); if (l.Count == 0) return;
+            var b = new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 7, 8, 7), Margin = new Thickness(0, 0, 0, 12) };
+            var d = new DockPanel();
+            var ic = Icons.Make("clock", 14, Accent.Brush); ic.Margin = new Thickness(0, 0, 12, 0); ic.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(ic, Dock.Left); d.Children.Add(ic);
+            var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            btns.Children.Add(Btn("See them", "Open the Missed list", () => Go("missed"), false));
+            var x = Ui.IconBtn("x", "Hide this (the list keeps them for 24 hours)", () => { lock (c.Gate) E.SeeAway(); Refresh(); }); x.VerticalAlignment = VerticalAlignment.Center; btns.Children.Add(x);
+            DockPanel.SetDock(btns, Dock.Right); d.Children.Add(btns);
+            d.Children.Add(new TextBlock { Text = AwayLog.Summary(l), FontSize = 13, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
+            b.Child = d; into.Children.Add(b);
+        }
+
+        // ---------------- 1.5: Missed - what rang while you were away, the last 24 hours (this PC only)
+        public void ClearMissed() { lock (c.Gate) E.ClearAway(); Refresh(); }
+        void MissedPage(StackPanel sp)
+        {
+            H1("Missed", "What rang while you weren't there to see it: the PC locked or asleep, a game in front, nobody at the PC, or no answer. Kept on this PC for 24 hours.", sp);
+            var l = E.AwayList();
+            if (l.Count == 0) { sp.Children.Add(Note("Nothing missed in the last 24 hours.", "circle-info", false)); return; }
+            var list = new StackPanel();
+            var head = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
+            var clear = Btn("Clear the list", "Forget them all now (they go by themselves after 24 hours)", ClearMissed, false); clear.Margin = new Thickness(0); DockPanel.SetDock(clear, Dock.Right); head.Children.Add(clear);
+            var lab = Ui.Label("LAST 24 HOURS"); lab.VerticalAlignment = VerticalAlignment.Center; lab.Margin = new Thickness(0); head.Children.Add(lab);
+            list.Children.Add(head);
+            var today = E.LocalNow.Date;
+            foreach (var x in l)
+            {
+                var d = new DockPanel { Margin = new Thickness(0, 6, 0, 6) };
+                var ic = Icons.Make(x.Icon, 16, Ui.Res("Muted")); ic.Margin = new Thickness(0, 2, 14, 0); ic.VerticalAlignment = VerticalAlignment.Top; DockPanel.SetDock(ic, Dock.Left); d.Children.Add(ic);
+                var fired = Schedule.ToLocal(T.Utc(x.FiredTicks), E.Clock.Zone);
+                var when = new TextBlock { FontSize = 11.5, Foreground = Ui.Res("Muted"), Width = 120, Margin = new Thickness(12, 2, 0, 0), TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+                    Text = (fired.Date == today ? "Today " : "Yesterday ") + T.Clock(fired, S.Use24h) };
+                DockPanel.SetDock(when, Dock.Right); d.Children.Add(when);
+                var txt = new StackPanel();
+                txt.Children.Add(new TextBlock { Text = x.Name ?? "Reminder", FontSize = 13.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+                var sub = (x.Sub != null ? x.Sub + "  \u00B7  " : "") + Cap(AwayWhy.Text(x.Why));
+                var due = Schedule.ToLocal(T.Utc(x.DueTicks), E.Clock.Zone);
+                if (x.DueTicks > 0 && (T.Utc(x.FiredTicks) - T.Utc(x.DueTicks)).TotalSeconds > ClockEngine.MissedSeconds) sub += " (due " + (due.Date == today ? "" : due.Date == today.AddDays(-1) ? "yesterday " : due.ToString("ddd d MMM", Inv) + " ") + T.Clock(due, S.Use24h) + ")";
+                txt.Children.Add(new TextBlock { Text = sub, FontSize = 11.5, Foreground = Ui.Res("Muted"), TextWrapping = TextWrapping.Wrap });
+                d.Children.Add(txt);
+                list.Children.Add(d);
+            }
+            sp.Children.Add(Ui.Card(list));
+            sp.Children.Add(Note("Only on this PC: the list isn't in status.json, isn't sent to Hallow Remote or your phone, and goes after 24 hours.", "eye-slash", false));
+        }
+        static string Cap(string s) { return string.IsNullOrEmpty(s) ? s : char.ToUpper(s[0], CultureInfo.InvariantCulture) + s.Substring(1); }
 
         // ---------------- Timers
         void TimersPage(StackPanel sp)

@@ -11,6 +11,9 @@
 #                        never a real RegisterHotKey), the new cards drawn in dark and light.
 #                        1.4 (tests\ClockTests14.cs): undo delete (a running timer still counting, nothing rings while deleted,
 #                        the 8 s window, pipe undo, the bar drawn in dark and light) and the new reminder sentences.
+#                        1.5 (tests\ClockTests15.cs): the Missed list (locked / asleep / not running / a game / away / no answer,
+#                        said once when you're back, 24 h, never in status.json or the pipe; the page and its bar in dark and light)
+#                        and "the day after tomorrow", "in 2 weeks", "friday next week" (a Friday today, month / year ends, DST).
 param([switch]$Tests)
 $ErrorActionPreference = 'Stop'
 $fw = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"

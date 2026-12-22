@@ -61,6 +61,11 @@ namespace HallowClock
                 c.S.Hotkeys = true; c.S.HotkeySnooze = "F10"; c.Keys.Problem = GameKeys.Prefix + "F10 is already used by another app - pick another key.";
                 both("settings", "settings-13");
                 c.S.Hotkeys = false; c.S.HotkeySnooze = "S"; c.Keys.Problem = null; c.E.StopPomodoro();
+                // 1.5: the Missed list - first the bar on another page (nothing looked at yet), then the page itself, then empty
+                c.E.Dismiss(null); SeedAway(c);
+                both("timers", "missed-bar");
+                both("missed", "missed");
+                c.E.ClearAway(); shot("missed", "missed-empty");
                 // 1.3.1: Hallow's own dialog (no more Windows MessageBox) - "Install update" over Settings, full width and the narrowest
                 mw.FormMessage = null; mw.Go("settings");
                 Dialog(mw, new Ask("Install Hallow Clock v1.4 now?", "It downloads from Hallow's release page, checks the file, and reopens by itself. Your timers, alarms and settings are kept.", "Install update", "Not now", false), Path.Combine(dir, "dialog-update-" + look + ".png"), 1000);
@@ -103,6 +108,21 @@ namespace HallowClock
                 new Alert { Id = "s2", Kind = Kinds.Alarm, ItemId = "a1", Title = "Work", Text = "Weekdays", FiredUtc = WhenUtc, DueUtc = WhenUtc.AddHours(-14.6), Missed = true, MissedNote = "Missed at 07:00 while your PC was asleep" },
                 new Alert { Id = "s3", Kind = Kinds.Reminder, ItemId = "r9", Title = "Reminder", Text = "Stretch and drink some water", FiredUtc = WhenUtc, DueUtc = WhenUtc },
             };
+        }
+
+        // 1.5: made-up Missed entries over the last day (one of each reason)
+        public static void SeedAway(Controller c)
+        {
+            var now = c.E.Now; int n = 0;
+            Action<string, string, string, string, DateTime, DateTime, string> add = (kind, item, title, text, due, fired, why) =>
+                AwayLog.Add(c.E.D.Away, new Alert { Id = "m" + (++n), Kind = kind, ItemId = item, Title = title, Text = text, DueUtc = due, FiredUtc = fired }, why, false);
+            var today7 = Schedule.ToUtc(Schedule.ToLocal(now, c.E.Clock.Zone).Date.AddHours(7), c.E.Clock.Zone);
+            add(Kinds.Alarm, "a1", "Wind down", "Every day", now.AddHours(-23.5), now.AddHours(-23.25), AwayWhy.Unanswered);
+            add(Kinds.Alarm, "a2", "Work", "Weekdays", today7, today7.AddMinutes(42), AwayWhy.Asleep);
+            add(Kinds.Timer, "t7", "Bread", "Time's up", now.AddHours(-2), now.AddHours(-2), AwayWhy.Locked);
+            add(Kinds.Timer, "t8", "Eggs", "Time's up", now.AddMinutes(-80), now.AddMinutes(-80), AwayWhy.Idle);
+            add(Kinds.Reminder, "r7", "Reminder", "Call mum about Sunday lunch", now.AddMinutes(-45), now.AddMinutes(-45), AwayWhy.Game);
+            foreach (var x in c.E.D.Away) x.Told = true;
         }
 
         // a controller on made-up data (memory only - never saved)

@@ -1,7 +1,8 @@
 // Hallow Clock - quick reminders from a sentence: "remind me in 30 min to stretch", "in 1h30 pizza", "20m tea", "at 9pm call mum",
 // "tomorrow 8:00 bins out", "friday at 6pm pay rent", "in half an hour", "tonight at 10 check the oven"; 1.4: "in the morning" (9:00),
 // "in the afternoon" (15:00), "in the evening" (19:00), "tonight" (20:00), "tomorrow morning", "next week" (same weekday, 9:00),
-// "on 3 Dec at 9", "on 24 December". Works on this PC only (no
+// "on 3 Dec at 9", "on 24 December"; 1.5: "the day after tomorrow", "in 2 weeks" (also "in 2 weeks at 9"), "friday next week".
+// Works on this PC only (no
 // online service): the time phrase is found, taken out, and what's left is the reminder's text.
 using System;
 using System.Globalization;
@@ -21,13 +22,16 @@ namespace HallowClock
         const RegexOptions I = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
         static readonly Regex Prefix = new Regex(@"^\s*(?:please\s+)?(?:(?:set\s+(?:a\s+)?)?remind(?:er)?(?:\s+me)?|reminder)\b\s*[:,\-]?\s*", I);
         const string Num = @"\d+(?:[.,]\d+)?|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|forty-five|fifty|sixty|ninety";
-        const string Unit = @"hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s|days?|d";
+        const string Unit = @"hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s|days?|d|weeks?|wks?|w|fortnights?";   // 1.5: weeks, a fortnight
         static readonly Regex Relative = new Regex(@"(?:\bin\s+|^\s*)(?:(?<half>half\s+an?\s+hour)|(?<qtr>(?:a\s+)?quarter\s+(?:of\s+)?an?\s+hour)|(?<n>" + Num + @")\s*(?<u>" + Unit + @")(?![a-z])(?:\s*(?:and\s+)?(?:(?<half2>a\s+half)|(?<n2>\d+)\s*(?<u2>minutes?|mins?|m)?(?![a-z])))?)", I);
         const string Time = @"(?<named>noon|midday|midnight)|(?<h>\d{1,2})(?:[:.](?<mm>\d{2}))?\s*(?<ap>a\.?m\.?|p\.?m\.?)?";
         static readonly Regex AtTime = new Regex(@"(?:\bat\s+|@\s*)(?:" + Time + @")(?![\d:])", I);
         static readonly Regex BareTime = new Regex(@"\b(?:(?<named>noon|midday|midnight)|(?<h>\d{1,2}):(?<mm>\d{2})\s*(?<ap>a\.?m\.?|p\.?m\.?)?|(?<h>\d{1,2})\s*(?<ap>a\.?m\.?|p\.?m\.?))(?![\w:])", I);
         // 1.4: "next week", "this afternoon", and a part of the day after a day ("tomorrow morning", "friday evening", "next week night")
-        static readonly Regex Day = new Regex(@"\b(?:(?:on|next|this)\s+)?(?<day>next\s+week|tomorrow|tmrw|today|tonight|this\s+evening|this\s+morning|this\s+afternoon|monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?:\s+(?<part>morning|afternoon|evening|night))?\b", I);
+        // 1.5: "the day after tomorrow", "friday next week" / "next week friday" / "next week on friday" (the Friday of next week -
+        // weeks start on Monday)
+        const string Wd = @"monday|tuesday|wednesday|thursday|friday|saturday|sunday";
+        static readonly Regex Day = new Regex(@"\b(?:(?:on|next|this)\s+)?(?<day>(?<dat>(?:the\s+)?day\s+after\s+(?:tomorrow|tmrw))|(?<nw>" + Wd + @")\s+(?:of\s+)?next\s+week|next\s+week\s+(?:on\s+)?(?<nw>" + Wd + @")|next\s+week|tomorrow|tmrw|today|tonight|this\s+evening|this\s+morning|this\s+afternoon|monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?:\s+(?<part>morning|afternoon|evening|night))?\b", I);
         // 1.4: "in the morning" (9:00), "in the afternoon" (15:00), "in the evening" (19:00); "tonight" stays 20:00
         static readonly Regex Part = new Regex(@"\bin\s+the\s+(?<part>morning|afternoon|evening)\b", I);
         // 1.4: a date - "on 3 Dec", "24 December", "the 3rd of December", "on Dec 3", optionally a year ("on 3 Dec 2027")
@@ -57,7 +61,9 @@ namespace HallowClock
         static double UnitSeconds(string u)
         {
             u = (u ?? "").ToLowerInvariant();
-            if (u.StartsWith("h")) return 3600; if (u.StartsWith("d")) return 86400; if (u.StartsWith("s")) return 1; return 60;
+            if (u.StartsWith("h")) return 3600; if (u.StartsWith("d")) return 86400; if (u.StartsWith("s")) return 1;
+            if (u.StartsWith("w")) return 7 * 86400; if (u.StartsWith("f")) return 14 * 86400;   // 1.5
+            return 60;
         }
 
         public static RemindResult Parse(string sentence, DateTime nowLocal)
@@ -70,7 +76,21 @@ namespace HallowClock
 
             // 1) "in 20 min", "in 1h30", "20m ...", "in half an hour", "in an hour and a half"
             var m = Relative.Match(s);
+            int relDays = 0; Match rel = Match.Empty;
             if (m.Success)
+            {
+                // 1.5: whole days / weeks with a time of day after them ("in 2 weeks at 9", "in 3 days in the evening") = that day, at
+                // that time; without one it stays "this time then", as before
+                var n0 = Word(m.Groups["n"].Value); var us0 = UnitSeconds(m.Groups["u"].Value);
+                if (!m.Groups["half"].Success && !m.Groups["qtr"].Success && !m.Groups["half2"].Success && !m.Groups["n2"].Success && us0 >= 86400 &&
+                    !double.IsNaN(n0) && n0 >= 1 && n0 == Math.Floor(n0) && n0 * us0 <= 366 * 86400.0)
+                {
+                    var rest0 = s.Remove(m.Index, m.Length);
+                    if ((AtTime.IsMatch(rest0) || BareTime.IsMatch(rest0) || Part.IsMatch(rest0)) && !DateRx.IsMatch(rest0) && !Day.IsMatch(rest0))
+                    { relDays = (int)(n0 * us0 / 86400); rel = m; s = s.Substring(0, m.Index) + new string(' ', m.Length) + s.Substring(m.Index + m.Length); }
+                }
+            }
+            if (m.Success && relDays == 0)
             {
                 double sec;
                 if (m.Groups["half"].Success) sec = 1800;
@@ -132,6 +152,16 @@ namespace HallowClock
                 while (dDay > DateTime.DaysInMonth(y, dMon)) { if (dYear > 0) return Fail("There's no 29 February in " + y + "."); y++; }   // 29 Feb: the next leap year
                 date = new DateTime(y, dMon, dDay);
             }
+            else if (relDays > 0) date = date.AddDays(relDays);   // 1.5: "in 2 weeks at 9"
+            else if (dm.Groups["dat"].Success) date = date.AddDays(2);   // 1.5: the day after tomorrow
+            else if (dm.Groups["nw"].Success)
+            {
+                // 1.5: "friday next week" = that day in next week (Monday to Sunday) - on a Friday that's a week today, on a
+                // Saturday or Sunday it's the coming Friday
+                DayOfWeek want; Enum.TryParse(dm.Groups["nw"].Value, true, out want);
+                var monday = date.AddDays(-(((int)date.DayOfWeek + 6) % 7));
+                date = monday.AddDays(7 + ((int)want + 6) % 7);
+            }
             else if (day == "tomorrow" || day == "tmrw") date = date.AddDays(1);
             else if (day == "next week") date = date.AddDays(7);   // 1.4: the same weekday next week
             else if (day != null && day != "today" && day != "tonight" && !day.StartsWith("this"))
@@ -144,7 +174,7 @@ namespace HallowClock
             else if (!ap && !named)
             {
                 if (evening && hour < 12) hour += 12;
-                else if (day == null && part == null && !dt.Success && hour >= 1 && hour <= 12)
+                else if (day == null && part == null && !dt.Success && relDays == 0 && hour >= 1 && hour <= 12)
                 {
                     // "at 9" with no am / pm: whichever 9 comes next
                     var a1 = date.AddHours(hour == 12 ? 12 : hour).AddMinutes(minute);        // morning (12 = noon)
@@ -170,7 +200,7 @@ namespace HallowClock
             r.Due = due; r.Ok = true;
             // take the phrases out (the later one first, so the earlier index stays right)
             var cut = s;
-            var parts = new[] { dt, dm, pm_, tm }.Where(x => x.Success).OrderByDescending(x => x.Index).ToList();
+            var parts = new[] { rel, dt, dm, pm_, tm }.Where(x => x.Success).OrderByDescending(x => x.Index).ToList();
             int lastStart = int.MaxValue;
             foreach (var p in parts) { if (p.Index + p.Length <= lastStart) { cut = cut.Remove(p.Index, p.Length); lastStart = p.Index; } }
             r.When = string.Join(" ", parts.OrderBy(x => x.Index).Select(x => x.Value.Trim()));

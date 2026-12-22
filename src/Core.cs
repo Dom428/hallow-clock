@@ -192,6 +192,7 @@ namespace HallowClock
         [DataMember] public int NextId = 1;
         [DataMember] public long LastTickTicks;   // UTC of the last check (so a restart knows what it missed)
         [DataMember] public PomodoroData Pomodoro = new PomodoroData();   // 1.3 (missing in older files = off)
+        [DataMember] public List<AwayEntry> Away = new List<AwayEntry>();   // 1.5: the Missed list, last 24 h (missing in older files = empty)
 
         public void Fix()
         {
@@ -205,6 +206,7 @@ namespace HallowClock
                 a.EveryDays = a.EveryDays < 2 ? 0 : Math.Min(Alarm.MaxEveryDays, a.EveryDays); if (a.EveryDays == 0) a.From = null;
                 if (a.Sound != null && !Tones.Valid(a.Sound)) a.Sound = null;
             }
+            if (Away == null) Away = new List<AwayEntry>(); Away.RemoveAll(x => x == null || x.FiredTicks <= 0);
             if (Pomodoro == null) Pomodoro = new PomodoroData();
             if (Pomodoro.Phase != Phases.Short && Pomodoro.Phase != Phases.Long) Pomodoro.Phase = Phases.Focus;
             if (Pomodoro.Round < 1) Pomodoro.Round = 1;
@@ -343,6 +345,7 @@ namespace HallowClock
         public DateTime FiredUtc, DueUtc;
         public bool Missed;                            // came due while the PC slept / Hallow Clock wasn't running
         public string MissedNote;                      // "Missed at 07:00 while your PC was asleep"
+        public string MissedWhy;                       // 1.5: AwayWhy.Asleep / AwayWhy.Closed when Missed
         public string Icon { get { return Kind == Kinds.Alarm ? "bell" : Kind == Kinds.Reminder ? "note-sticky" : "hourglass-half"; } }
     }
 
@@ -369,6 +372,22 @@ namespace HallowClock
 
         // Windows says the PC woke up: the next tick treats late rings as "missed while asleep"
         public void Resumed() { resumed = true; }
+
+        // ---- 1.5 the Missed list ("while you were away"): who's not there right now (AwayWhy.Locked / Game / Idle; null = you're
+        // here). The controller hands in the real one (the session lock, a game, no input for a while); tests hand in their own.
+        public Func<string> Presence;
+        public string PresenceNow() { var p = Presence; if (p == null) return null; try { return p(); } catch { return null; } }
+        public List<AwayEntry> AwayList() { return AwayLog.Recent(D.Away, Now); }
+        public int AwayUnseen() { return AwayList().Count(x => !x.Seen); }
+        // the ones not said yet - and from now on they have been (once you're back)
+        public List<AwayEntry> TakeUntold()
+        {
+            var l = AwayList().Where(x => !x.Told).ToList();
+            foreach (var x in l) x.Told = true;
+            if (l.Count > 0) Change(); return l;
+        }
+        public void SeeAway() { var any = false; foreach (var x in D.Away.Where(x => !x.Seen || !x.Told)) { x.Seen = true; x.Told = true; any = true; } if (any) Change(); }
+        public int ClearAway() { var n = D.Away.Count; D.Away.Clear(); if (n > 0) Change(); return n; }
 
         // checks everything that's due; returns what fired this time
         public List<Alert> Tick()
@@ -420,8 +439,23 @@ namespace HallowClock
                     fired.Add(Make(Kinds.Reminder, r.Id, "Reminder", r.Text, T.Utc(r.DueTicks), now, why));
                 }
             // nobody answered for a while: it stops ringing by itself
-            lock (Ringing) if (Ringing.RemoveAll(x => (now - x.FiredUtc).TotalMinutes >= AutoDismissMinutes) > 0) changed = true;
+            List<Alert> stopped;
+            lock (Ringing) { stopped = Ringing.Where(x => (now - x.FiredUtc).TotalMinutes >= AutoDismissMinutes).ToList(); foreach (var x in stopped) Ringing.Remove(x); }
+            if (stopped.Count > 0) changed = true;
             if (lastDeleted != null && LastDeleted == null) changed = true;   // 1.4: the undo bar's time is up
+            // 1.5: the Missed list - what rang while you weren't there, and what nobody answered; older than 24 h goes
+            if (AwayLog.Prune(D.Away, now) > 0) changed = true;
+            foreach (var x in stopped) if (AwayLog.Find(D.Away, x) == null) { AwayLog.Add(D.Away, x, AwayWhy.Unanswered, false); changed = true; }
+            if (fired.Count > 0)
+            {
+                string here = PresenceNow();
+                foreach (var f in fired)
+                {
+                    var w = AwayLog.Why(f, here);
+                    // a late ring while you're here says "Missed at 07:00 ..." on its own card - that's been said already
+                    if (w != null) { AwayLog.Add(D.Away, f, w, f.Missed && here == null); changed = true; }
+                }
+            }
             foreach (var f in fired) { lock (Ringing) Ringing.Add(f); var h = Fired; if (h != null) try { h(f); } catch { } }
             if (changed || fired.Count > 0) Change();
             return fired;
@@ -435,6 +469,7 @@ namespace HallowClock
                 var when = Schedule.ToLocal(due, Clock.Zone); var today = Schedule.ToLocal(now, Clock.Zone).Date;
                 var at = T.Clock(when, S.Use24h) + (when.Date == today ? "" : when.Date == today.AddDays(-1) ? " yesterday" : " on " + when.ToString("ddd d MMM", T.Inv));
                 a.MissedNote = "Missed at " + at + (why == "closed" ? " while Hallow Clock wasn't running" : " while your PC was asleep");
+                a.MissedWhy = why == "closed" ? AwayWhy.Closed : AwayWhy.Asleep;
             }
             return a;
         }

@@ -1,5 +1,10 @@
-Hallow Clock 1.4
+Hallow Clock 1.5
 ================
+
+What's new in 1.5: a Missed list - timers, alarms and reminders that rang while you were away (the PC locked or asleep, Hallow
+Clock not running, a game in front, nobody at the PC, or no answer for 15 minutes). When you're back it says so once, and the
+new Missed page lists them for 24 hours - on this PC only. More reminder sentences: "the day after tomorrow", "in 2 weeks"
+(also "in 2 weeks at 9"), "in a fortnight", and "friday next week".
 
 What's new in 1.4: undo delete - after removing a timer, alarm or reminder, an "Undo" bar shows for 8 seconds and puts it back
 exactly as it was (a running timer keeps counting; nothing rings while it's deleted). More reminder sentences: "in the morning"
@@ -34,6 +39,7 @@ Desktop shortcuts. Uninstall from Windows Settings > Apps (or run Uninstall.ps1)
 - Stopwatch with laps.
 - Reminders typed like you'd say them: "in 30 min to stretch", "at 9pm call mum", "tomorrow 8:00 bins out",
   "on 3 Dec at 9 dentist".
+- A Missed list of what rang while you were away (last 24 hours, this PC only).
 - World clocks (no internet needed).
 - An optional mini timer overlay: click-through, always on top, in a corner you choose.
 
