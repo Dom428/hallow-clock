@@ -48,7 +48,7 @@
   theme.json, toasts with AUMID, scrubbed crash reports, GitHub updates, per-monitor DPI.
 
 ## Next
-- **Hub / Setup** wiring (see README "What the other Hallow apps need").
+- **Hub / Setup** wiring: ~~Hub card~~ done (Hub has a Clock card); still open: Hallow Setup listing.
 - **Phone notices need Hallow Remote for Android to know the `clock` notice type** (its own repo): until then Remote 1.30 queues them
   and the phone app skips them.
 - Check by hand: the hotkeys in real games (a combo held by another app, a game that grabs the keyboard), the phone notice end to end
