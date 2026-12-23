@@ -1,5 +1,10 @@
-Hallow Clock 1.5
+Hallow Clock 1.6
 ================
+
+What's new in 1.6: world clocks by city - search a city, country, zone or offset, see day or night, pin up to 3 to the tray
+tooltip - and a time zone converter that follows summer time. A Focus page with sessions per day, the last 7 days and a streak.
+A sleep timer: pause music and videos and / or turn the screens off, sleep or shut down after a while (sleep and shut down
+always after a 60 s countdown you can cancel, and never during a game). Weekdays / Weekends / Every day buttons for alarms.
 
 What's new in 1.5: a Missed list - timers, alarms and reminders that rang while you were away (the PC locked or asleep, Hallow
 Clock not running, a game in front, nobody at the PC, or no answer for 15 minutes). When you're back it says so once, and the

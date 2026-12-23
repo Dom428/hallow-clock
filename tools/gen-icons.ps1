@@ -5,7 +5,8 @@
 param([string[]]$From)
 $fa = ('hourglass-half bell bell-slash stopwatch note-sticky globe gear play pause rotate-left plus minus xmark circle-stop flag-checkered check ' +
     'folder-open arrows-rotate download circle-info triangle-exclamation spinner power-off clock gamepad desktop volume-high floppy-disk trash-can ' +
-    'circle-half-stroke eye eye-slash chevron-right calendar-days moon sun pen ellipsis clone forward-step volume-low') -split ' '
+    'circle-half-stroke eye eye-slash chevron-right calendar-days moon sun pen ellipsis clone forward-step volume-low ' +
+    'thumbtack magnifying-glass right-left display music chart-simple fire chevron-left') -split ' '   # 1.6: world clocks, the converter, the sleep timer, focus
 if (-not $From) { $From = Get-ChildItem (Join-Path $PSScriptRoot '..\..') -Directory -Filter 'Hallow*' | Where-Object { $_.Name -ne 'HallowClock' } | ForEach-Object { Join-Path $_.FullName 'src\Icons.g.cs' } | Where-Object { Test-Path $_ } }
 $have = @{}
 foreach ($f in $From) {

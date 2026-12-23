@@ -66,6 +66,33 @@ namespace HallowClock
                 both("timers", "missed-bar");
                 both("missed", "missed");
                 c.E.ClearAway(); shot("missed", "missed-empty");
+                // 1.6: world clocks (pins, day / night), the search with results, the converter on a DST day; Focus; the sleep timer
+                var empty16 = Seeded(); var mwE = new MainWindow(empty16); empty16.E.Dismiss(null); empty16.E.D.Clocks.Clear();
+                mwE.Go("clocks"); Snap.Save(mwE, Path.Combine(dir, "clocks-empty-" + look + ".png"), 1000, 0);
+                mwE.Go("focus"); Snap.Save(mwE, Path.Combine(dir, "focus-empty-" + look + ".png"), 1000, 0); mwE.CloseForReal();
+                Seed16(c);
+                both("clocks", "clocks16");
+                mw.ClockSearch = "san"; both("clocks", "clocks-search");
+                mw.ClockSearch = ""; mw.ConvTime = "1:30"; mw.ConvDay = "2027-03-28"; mw.ConvFrom = "GMT Standard Time"; both("clocks", "convert-dst");
+                mw.ConvTime = "9:00"; mw.ConvDay = "monday"; mw.ConvFrom = "Tokyo Standard Time"; shot("clocks", "convert");
+                mw.ConvTime = ""; mw.ConvDay = ""; mw.ConvFrom = "";
+                both("focus", "focus");
+                var fp = c.E.StartPomodoro(); fp.EndTicks = T.Utc(fp.EndTicks).AddSeconds(-(11 * 60 + 40)).Ticks; c.E.NextPomodoro(true); c.E.NextPomodoro(true);   // round 2, 11:40 in
+                var fp2 = c.E.Timer(c.E.Pomodoro.TimerId); fp2.EndTicks = T.Utc(fp2.EndTicks).AddSeconds(-(11 * 60 + 40)).Ticks;
+                both("focus", "focus-running");
+                c.E.StopPomodoro();
+                both("timers", "sleep-off");
+                // (the sleep timer's own times are moved, not the clock - the timers on the page stay as they are)
+                c.E.StartSleep(45, true, SleepThen.Sleep); c.E.Sleep.EndTicks = c.E.Now.AddSeconds(31 * 60 + 40).Ticks;
+                both("timers", "sleep-on");
+                c.E.Sleep.EndTicks = c.E.Now.Ticks; c.SleepStep(); c.E.Sleep.CountdownTicks = c.E.Now.AddSeconds(42).Ticks;
+                both("alarms", "sleep-countdown");
+                Piece(SleepCards.Countdown(SleepThen.Sleep, 42, null, null), Path.Combine(dir, "sleep-card-" + look + ".png"), 380);
+                Piece(SleepCards.Countdown(SleepThen.Shutdown, 9, null, null), Path.Combine(dir, "shutdown-card-" + look + ".png"), 380);
+                c.CancelSleep();
+                c.E.StartSleep(30, true, SleepThen.Shutdown); c.E.Sleep.EndTicks = c.E.Now.Ticks; c.GamingNow = () => true; c.SleepStep(); c.GamingNow = () => false;
+                both("timers", "sleep-game");
+                c.CancelSleep();
                 // 1.3.1: Hallow's own dialog (no more Windows MessageBox) - "Install update" over Settings, full width and the narrowest
                 mw.FormMessage = null; mw.Go("settings");
                 Dialog(mw, new Ask("Install Hallow Clock v1.4 now?", "It downloads from Hallow's release page, checks the file, and reopens by itself. Your timers, alarms and settings are kept.", "Install update", "Not now", false), Path.Combine(dir, "dialog-update-" + look + ".png"), 1000);
@@ -108,6 +135,18 @@ namespace HallowClock
                 new Alert { Id = "s2", Kind = Kinds.Alarm, ItemId = "a1", Title = "Work", Text = "Weekdays", FiredUtc = WhenUtc, DueUtc = WhenUtc.AddHours(-14.6), Missed = true, MissedNote = "Missed at 07:00 while your PC was asleep" },
                 new Alert { Id = "s3", Kind = Kinds.Reminder, ItemId = "r9", Title = "Reminder", Text = "Stretch and drink some water", FiredUtc = WhenUtc, DueUtc = WhenUtc },
             };
+        }
+
+        // 1.6: Osaka next to Tokyo, two clocks pinned to the tray, and made-up focus sessions (3 today, some over the last weeks)
+        public static void Seed16(Controller c)
+        {
+            var e = c.E;
+            e.AddClock("Tokyo Standard Time", "Osaka");
+            e.PinClock("Tokyo Standard Time", null, true); e.PinClock("Eastern Standard Time", null, true);
+            var today = Schedule.ToLocal(e.Now, e.Clock.Zone).Date;
+            var past = new[] { 0, 4, 2, 0, 5, 3, 1, 2, 0, 4, 3, 2, 6, 1 };   // days ago 1..14
+            for (int i = 0; i < past.Length; i++) for (int k = 0; k < past[i]; k++) e.CountFocus(Schedule.ToUtc(today.AddDays(-(i + 1)).AddHours(10 + k), e.Clock.Zone), 25 * 60);
+            for (int k = 0; k < 3; k++) e.CountFocus(Schedule.ToUtc(today.AddHours(9 + k), e.Clock.Zone), 25 * 60);
         }
 
         // 1.5: made-up Missed entries over the last day (one of each reason)

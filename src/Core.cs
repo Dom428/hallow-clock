@@ -167,6 +167,24 @@ namespace HallowClock
     public class WorldClock
     {
         [DataMember] public string Zone, Label;   // Windows time zone id; Label null = the zone's city names
+        [DataMember] public bool Pinned;          // 1.6: shown in the tray icon's tooltip (at most ClockEngine.MaxPins)
+        public string Name(TimeZoneInfo tz) { return string.IsNullOrWhiteSpace(Label) ? Schedule.City(tz) : Label; }
+        // the same clock: its zone, and its name (a blank name matches the zone's own city name too)
+        public bool Is(string zone, string label)
+        {
+            if (Zone != zone) return false;
+            if (string.Equals(Label ?? "", label ?? "", StringComparison.OrdinalIgnoreCase)) return true;
+            var tz = Label == null && label != null ? Places.Find(zone) : null;
+            return tz != null && string.Equals(Schedule.City(tz), label.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+    }
+    // 1.6: focus sessions per day (a focus round that ran to its end), on this PC's calendar
+    [DataContract]
+    public class FocusDay
+    {
+        [DataMember] public string Date;      // "yyyy-MM-dd"
+        [DataMember] public int Sessions;
+        [DataMember] public double Minutes;
     }
 
     // 1.3: the pomodoro - focus / short break rounds, then a long break, each one an ordinary timer (TimerId) that the next replaces
@@ -178,6 +196,9 @@ namespace HallowClock
         [DataMember] public string Phase = Phases.Focus;
         [DataMember] public int Round = 1;          // the focus round now (or the one just finished, during its break)
         [DataMember] public string TimerId;         // the timer running this part
+        [DataMember] public List<FocusDay> Days = new List<FocusDay>();   // 1.6: sessions per day, the last FocusDaysKept days (missing in older files = none)
+        public const int FocusDaysKept = 90;
+        public static List<FocusDay> Keep(List<FocusDay> l) { return l.Count <= FocusDaysKept ? l : l.OrderBy(x => x.Date, StringComparer.Ordinal).Skip(l.Count - FocusDaysKept).ToList(); }
         public bool Break { get { return Phase == Phases.Short || Phase == Phases.Long; } }
     }
 
@@ -210,6 +231,9 @@ namespace HallowClock
             if (Pomodoro == null) Pomodoro = new PomodoroData();
             if (Pomodoro.Phase != Phases.Short && Pomodoro.Phase != Phases.Long) Pomodoro.Phase = Phases.Focus;
             if (Pomodoro.Round < 1) Pomodoro.Round = 1;
+            if (Pomodoro.Days == null) Pomodoro.Days = new List<FocusDay>();   // 1.6
+            Pomodoro.Days.RemoveAll(x => x == null || x.Sessions <= 0 || x.Date == null);
+            Pomodoro.Days = PomodoroData.Keep(Pomodoro.Days);
             if (Pomodoro.On && !Timers.Any(t => t.Id == Pomodoro.TimerId)) { Pomodoro.On = false; Pomodoro.TimerId = null; }   // its timer was removed
             int max = 0;
             foreach (var id in Timers.Select(x => x.Id).Concat(Alarms.Select(x => x.Id)).Concat(Reminders.Select(x => x.Id)))
@@ -407,6 +431,7 @@ namespace HallowClock
                     if (D.Pomodoro.On && t.Id == D.Pomodoro.TimerId)
                     {
                         // 1.3: a pomodoro part ended - the next one takes its place (running by itself unless PomoAuto is off)
+                        if (D.Pomodoro.Phase == Phases.Focus) CountFocus(due, t.TotalSec);   // 1.6: a focus round that ran to its end
                         var title = PomoLabel() + " done"; var next = NextPomodoro(S.PomoAuto);
                         fired.Add(Make(Kinds.Timer, t.Id, title, PomoLabel() + (next.Running ? " - " + T.Minutes(Math.Round(next.TotalSec / 60.0, 1)) + " min, started" : " next - press Start"), due, now, why));
                         continue;
@@ -607,6 +632,41 @@ namespace HallowClock
             var t = PomoTimer(start); Change(); return t;
         }
 
+        // ---- 1.6 focus sessions per day (this PC's calendar): counted when a focus round runs to its end (not when it's skipped)
+        public void CountFocus(DateTime endedUtc, double seconds)
+        {
+            var key = Schedule.ToLocal(endedUtc, Clock.Zone).Date.ToString("yyyy-MM-dd", T.Inv);
+            var d = D.Pomodoro.Days.FirstOrDefault(x => x.Date == key);
+            if (d == null) { d = new FocusDay { Date = key }; D.Pomodoro.Days.Add(d); }
+            d.Sessions++; d.Minutes += Math.Round(seconds / 60.0, 1);
+            D.Pomodoro.Days = PomodoroData.Keep(D.Pomodoro.Days);
+            Change();
+        }
+        public FocusDay FocusOn(DateTime localDay)
+        {
+            var key = localDay.Date.ToString("yyyy-MM-dd", T.Inv);
+            return D.Pomodoro.Days.FirstOrDefault(x => x.Date == key) ?? new FocusDay { Date = key };
+        }
+        public FocusDay FocusToday() { return FocusOn(LocalNow.Date); }
+        // the last n days, oldest first, today last (days without a session = 0)
+        public List<FocusDay> FocusLast(int n) { var today = LocalNow.Date; n = Math.Max(1, n); return Enumerable.Range(0, n).Select(i => FocusOn(today.AddDays(i - n + 1))).ToList(); }
+        // days in a row (ending today, or yesterday if none yet today) with at least one session
+        public int FocusStreak()
+        {
+            var day = LocalNow.Date; if (FocusOn(day).Sessions == 0) day = day.AddDays(-1);
+            int n = 0; while (n < PomodoroData.FocusDaysKept && FocusOn(day).Sessions > 0) { n++; day = day.AddDays(-1); }
+            return n;
+        }
+
+        // ---- 1.6 the sleep timer (memory only - a restart cancels it)
+        public readonly SleepTimer Sleep = new SleepTimer();
+        public void StartSleep(double minutes, bool media, string then) { Sleep.Start(Now, minutes, media, then); Change(); }
+        public bool CancelSleep() { var ok = Sleep.Cancel("Sleep timer cancelled."); if (ok) Change(); return ok; }
+        public bool AddSleep(double minutes) { var ok = Sleep.Add(Now, minutes); if (ok) Change(); return ok; }
+        public List<string> SleepStep(bool gaming) { var was = SleepShape(); var l = Sleep.Step(Now, gaming); if (l.Count > 0 || SleepShape() != was) Change(); return l; }
+        public List<string> SleepNow() { var l = Sleep.Now(Now); if (l.Count > 0) Change(); return l; }
+        public string SleepShape() { return Sleep.On + "|" + Sleep.Held + "|" + Sleep.CountdownTicks + "|" + Sleep.Acted + "|" + Sleep.EndTicks; }
+
         // ---- alarms
         public Alarm AddAlarm(int hour, int minute, int days, string label, string zone)
         {
@@ -752,13 +812,45 @@ namespace HallowClock
         public List<Alert> RingingNow() { lock (Ringing) return Ringing.ToList(); }
 
         // ---- world clocks
+        // 1.6: the same zone can be there twice under different city names (Tokyo and Osaka); the same name twice can't
         public bool AddClock(string zoneId, string label)
         {
-            if (D.Clocks.Any(c => c.Zone == zoneId)) return false;
-            try { TimeZoneInfo.FindSystemTimeZoneById(zoneId); } catch { return false; }
-            D.Clocks.Add(new WorldClock { Zone = zoneId, Label = Clean(label, 40) }); Change(); return true;
+            if (string.IsNullOrEmpty(zoneId)) return false;
+            TimeZoneInfo tz; try { tz = TimeZoneInfo.FindSystemTimeZoneById(zoneId); } catch { return false; }
+            var l = Clean(label, 40); if (l != null && l == Schedule.City(tz)) l = null;
+            var name = l ?? Schedule.City(tz);
+            if (D.Clocks.Any(c => c.Zone == zoneId && c.Name(tz).Equals(name, StringComparison.OrdinalIgnoreCase))) return false;
+            D.Clocks.Add(new WorldClock { Zone = zoneId, Label = l }); Change(); return true;
         }
         public void RemoveClock(string zoneId) { if (D.Clocks.RemoveAll(c => c.Zone == zoneId) > 0) Change(); }
+        public bool RemoveClock(string zoneId, string label) { var n = D.Clocks.RemoveAll(c => c.Is(zoneId, label)); if (n > 0) Change(); return n > 0; }
+        // 1.6: pinned clocks show in the tray icon's tooltip; at most MaxPins (pinning another when full = false)
+        public const int MaxPins = 3;
+        public bool PinClock(string zoneId, string label, bool pin)
+        {
+            var c = D.Clocks.FirstOrDefault(x => x.Is(zoneId, label)); if (c == null) return false;
+            if (pin && !c.Pinned && D.Clocks.Count(x => x.Pinned) >= MaxPins) return false;
+            if (c.Pinned != pin) { c.Pinned = pin; Change(); }
+            return true;
+        }
+        // 1.6: move a clock one place left (-1) or right (+1)
+        public bool MoveClock(string zoneId, string label, int by)
+        {
+            var i = D.Clocks.FindIndex(x => x.Is(zoneId, label)); var j = i + by;
+            if (i < 0 || j < 0 || j >= D.Clocks.Count) return false;
+            var c = D.Clocks[i]; D.Clocks.RemoveAt(i); D.Clocks.Insert(j, c); Change(); return true;
+        }
+        // "Tokyo 06:40 · New York 16:40" (the pinned ones, in their order; "" = none)
+        public string PinnedLine()
+        {
+            var now = Now; var l = new List<string>();
+            foreach (var c in D.Clocks.Where(x => x.Pinned))
+            {
+                var tz = Places.Find(c.Zone); if (tz == null) continue;
+                l.Add(c.Name(tz) + " " + T.Clock(Schedule.ToLocal(now, tz), S.Use24h));
+            }
+            return string.Join(" \u00B7 ", l);
+        }
 
         // ---- status.json: counts and states only (never a label or a reminder's words)
         public Dictionary<string, object> StatusNumbers()
@@ -783,6 +875,10 @@ namespace HallowClock
                 { "stopwatchRunning", D.Stopwatch.Running }, { "laps", D.Stopwatch.Laps.Count }, { "worldClocks", D.Clocks.Count },
                 // 1.3: the pomodoro - numbers / yes-no only (its round, how many, and whether it's a break now)
                 { "pomodoroOn", D.Pomodoro.On }, { "pomodoroRound", D.Pomodoro.On ? (object)D.Pomodoro.Round : null }, { "pomodoroRounds", S.PomoRounds }, { "pomodoroBreak", D.Pomodoro.On && D.Pomodoro.Break },
+                // 1.6: focus sessions today, the sleep timer (numbers / yes-no only), how many world clocks are pinned (never which)
+                { "focusToday", FocusToday().Sessions }, { "focusMinutesToday", (int)Math.Round(FocusToday().Minutes) },
+                { "sleepTimerOn", Sleep.On }, { "sleepTimerSeconds", Sleep.On ? (object)(int)Math.Ceiling(Sleep.Left(now)) : null }, { "sleepCountdown", Sleep.Counting },
+                { "worldClocksPinned", D.Clocks.Count(c => c.Pinned) },
             };
         }
 

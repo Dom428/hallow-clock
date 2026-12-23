@@ -15,17 +15,17 @@ using System.Windows.Media;
 
 namespace HallowClock
 {
-    public class MainWindow : Window
+    public partial class MainWindow : Window
     {
         readonly Controller c; ClockEngine E { get { return c.E; } } ClockSettings S { get { return c.S; } }
         public string Page = "timers";
-        static readonly string[] PageNames = { "Timers", "Alarms", "Stopwatch", "Reminders", "World clocks", "Missed", "Settings" };   // 1.5: Missed
+        static readonly string[] PageNames = { "Timers", "Alarms", "Stopwatch", "Focus", "Reminders", "World clocks", "Missed", "Settings" };   // 1.5: Missed; 1.6: Focus
         ContentControl body; StackPanel nav; ScrollViewer scroll;
         bool closingForReal; string shape;
         readonly List<Action> live = new List<Action>();   // updated twice a second without rebuilding the page
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         // what's typed into the forms survives a redraw
-        string newTimerText = "", newTimerLabel = "", remindText = "", clockZone = null;
+        string newTimerText = "", newTimerLabel = "", remindText = "";
         public string FormMessage;   // a line under a form ("Couldn't read that time")
         // 1.2 edit in place: the open editor ("t3" = rename that timer, "a2" = edit that alarm, "r5" = edit that reminder; null = none)
         // and what's typed in it (also survives a redraw)
@@ -52,6 +52,7 @@ namespace HallowClock
                 if (e.Key != Key.Z || Keyboard.Modifiers != ModifierKeys.Control || Keyboard.FocusedElement is TextBox) return;
                 if (UndoDelete() != null) e.Handled = true;
             };
+            PreviewKeyDown += (s, e) => { if (PageKey(e.Key, Keyboard.Modifiers)) e.Handled = true; };   // 1.6: Ctrl+1..8, Ctrl+,
             Refresh();
         }
         public void Rebuild() { Background = Ui.Res("Bg"); Foreground = Ui.Res("Text"); Content = Build(); Refresh(); }
@@ -87,7 +88,8 @@ namespace HallowClock
                 string.Join(",", E.D.Alarms.Select(a => a.Id + a.On + a.NextTicks + a.SnoozeTicks + a.SkipTicks + a.Label + a.Sound + a.Ramp + a.EveryDays)) + "|" + E.Watch.Running + E.Watch.Laps.Count + "|" +
                 E.LocalNow.ToString("yyyyMMddHHmm", Inv) + Look.IsLight + "|" + editing + "|" + E.Pomodoro.On + E.Pomodoro.Phase + E.Pomodoro.Round + E.Pomodoro.TimerId + "|" +   // 1.3
                 (E.LastDeleted == null ? "" : E.LastDeleted.Id + E.LastDeleted.AtUtc.Ticks) + "|" +   // 1.4: the undo bar comes and goes
-                string.Join(",", E.D.Away.Select(x => x.AlertId + x.FiredTicks + x.Seen));   // 1.5: the Missed list and its bar
+                string.Join(",", E.D.Away.Select(x => x.AlertId + x.FiredTicks + x.Seen)) + "|" +   // 1.5: the Missed list and its bar
+                string.Join(",", E.D.Clocks.Select(x => x.Zone + x.Label + x.Pinned)) + "|" + E.SleepShape() + "|" + E.FocusToday().Sessions + "|" + S.Use24h;   // 1.6
         }
 
         FrameworkElement Build()
@@ -108,7 +110,7 @@ namespace HallowClock
             {
                 var id = Controller.PageIds[i];
                 if (id == "settings") continue;   // behind the gear
-                var b = new ToggleButton { Content = PageNames[i], Style = Ui.St("Tab"), Tag = id };
+                var b = new ToggleButton { Content = PageNames[i], Style = Ui.St("Tab"), Tag = id, ToolTip = PageNames[i] + "  (Ctrl+" + (i + 1) + ")" };   // 1.6: Ctrl+1..8
                 b.Click += (s, e) => Go(id);
                 System.Windows.Automation.AutomationProperties.SetName(b, PageNames[i]);
                 nav.Children.Add(b);
@@ -153,6 +155,7 @@ namespace HallowClock
             }
             if (gear != null) gear.IsChecked = Page == "settings";
             live.Clear(); if (navClock != null) live.Add(navClock);
+            Remember();   // 1.6: a "kept" box being typed in gets its focus back after the redraw
             var sp = new StackPanel { Margin = new Thickness(26, 20, 26, 26) };
             lock (c.Gate)
             {
@@ -160,6 +163,7 @@ namespace HallowClock
                 try
                 {
                     RingingStrip(sp);
+                    SleepStrip(sp);   // 1.6: the sleep timer's 60 s countdown (every page)
                     UndoStrip(sp);
                     AwayStrip(sp);   // 1.5
                     switch (Page)
@@ -169,6 +173,7 @@ namespace HallowClock
                         case "stopwatch": StopwatchPage(sp); break;
                         case "reminders": RemindersPage(sp); break;
                         case "clocks": ClocksPage(sp); break;
+                        case "focus": FocusPage(sp); break;   // 1.6
                         case "settings": SettingsPage(sp); break;
                         default: TimersPage(sp); break;
                     }
@@ -372,6 +377,7 @@ namespace HallowClock
             if (FormMessage != null) card.Children.Add(Note(FormMessage, "triangle-exclamation", true));
             sp.Children.Add(Ui.Card(card));
             sp.Children.Add(PomodoroCard());   // 1.3
+            sp.Children.Add(SleepCard());      // 1.6
 
             if (E.D.Timers.Count == 0) { sp.Children.Add(Note("No timers yet. Pick a preset above, or ask Hallow Remote: \"timer 10 pizza\".", "circle-info", false)); return; }
             foreach (var t in E.D.Timers.OrderBy(x => x.State == TimerStates.Done ? 0 : x.Running ? 1 : 2).ThenBy(x => x.Remaining(E.Now)).ToList()) sp.Children.Add(TimerCard(t));
@@ -509,7 +515,12 @@ namespace HallowClock
                     chip.Click += (s, e) => { if (chip.IsChecked == true) d.Days |= 1 << dIdx; else d.Days &= ~(1 << dIdx); };
                     rep.Children.Add(chip);
                 }
-                rep.Children.Add(new TextBlock { Text = "None picked = once", FontSize = 11.5, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 6) });
+                // 1.6: one click for the usual sets (the chips show the result)
+                foreach (var pr in new[] { Tuple.Create("Weekdays", Alarm.Weekdays), Tuple.Create("Weekends", Alarm.Weekend), Tuple.Create("Every day", Alarm.Every), Tuple.Create("Once", 0) })
+                {
+                    var set = pr.Item2; var pb = Btn(pr.Item1, pr.Item2 == 0 ? "No days picked = rings once" : "Pick " + pr.Item1.ToLowerInvariant(), () => { d.Days = set; Refresh(); }, false);
+                    pb.Padding = new Thickness(8, 4, 8, 4); pb.FontSize = 11.5; pb.Margin = new Thickness(pr.Item1 == "Weekdays" ? 10 : 0, 0, 2, 6); pb.Foreground = Ui.Res("Muted"); rep.Children.Add(pb);
+                }
             }
             else rep.Children.Add(new TextBlock { Text = "Counted from the first day it rings (today if that time is still to come).", FontSize = 11.5, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) });
             card.Children.Add(Labeled("Repeat", rep));
@@ -728,59 +739,6 @@ namespace HallowClock
             ed.Children.Add(row); ed.Children.Add(preview); show();
             if (editMessage != null) ed.Children.Add(Note(editMessage, "triangle-exclamation", true));
             return new Border { Background = Ui.Res("PanelHi"), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 12, 4), Margin = new Thickness(-12, 2, -12, 2), Child = ed };
-        }
-
-        // ---------------- World clocks
-        void ClocksPage(StackPanel sp)
-        {
-            H1("World clocks", "Built-in time zones - no internet needed. Summer time is followed automatically.", sp);
-            var here = new StackPanel();
-            here.Children.Add(Ui.Label("HERE  ·  " + Schedule.City(E.Clock.Zone).ToUpperInvariant()));
-            var big = new TextBlock { FontSize = 40, FontWeight = FontWeights.SemiBold };
-            var sub = new TextBlock { FontSize = 12, Foreground = Ui.Res("Muted") };
-            Action u0 = () => { var l = E.LocalNow; big.Text = l.ToString(S.Use24h ? "HH:mm:ss" : "h:mm:ss tt", Inv); sub.Text = l.ToString("dddd d MMMM yyyy", Inv) + "  ·  " + Schedule.OffsetText(E.Clock.Zone.GetUtcOffset(E.Now)); };
-            u0(); live.Add(u0);
-            here.Children.Add(big); here.Children.Add(sub);
-            sp.Children.Add(Ui.Card(here));
-            var grid = new WrapPanel();
-            foreach (var w in E.D.Clocks.ToList())
-            {
-                var tz = Schedule.Zone(w.Zone, null); if (tz == null) continue;
-                var zid = w.Zone;
-                var cd = new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 12, 10, 14), Margin = new Thickness(0, 0, 12, 12), Width = 232 };
-                var st = new StackPanel();
-                var hd = new DockPanel();
-                var x = Ui.IconBtn("x", "Remove", () => { lock (c.Gate) E.RemoveClock(zid); Refresh(); }); x.Padding = new Thickness(6, 4, 6, 4); DockPanel.SetDock(x, Dock.Right); hd.Children.Add(x);
-                hd.Children.Add(new TextBlock { Text = string.IsNullOrWhiteSpace(w.Label) ? Schedule.City(tz) : w.Label, FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
-                st.Children.Add(hd);
-                var t = new TextBlock { FontSize = 30, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 2, 0, 0) };
-                var info = new TextBlock { FontSize = 11.5, Foreground = Ui.Res("Muted"), TextWrapping = TextWrapping.Wrap };
-                Action u = () =>
-                {
-                    var now = E.Now; var l = Schedule.ToLocal(now, tz); var mine = E.LocalNow;
-                    t.Text = T.Clock(l, S.Use24h);
-                    var day = l.Date == mine.Date ? "Today" : l.Date > mine.Date ? "Tomorrow" : "Yesterday";
-                    info.Text = day + "  ·  " + Schedule.Diff(tz.GetUtcOffset(now) - E.Clock.Zone.GetUtcOffset(now)) + (tz.IsDaylightSavingTime(l) ? "  ·  summer time" : "");
-                };
-                u(); live.Add(u);
-                st.Children.Add(t); st.Children.Add(info);
-                cd.Child = st; grid.Children.Add(cd);
-            }
-            sp.Children.Add(grid);
-            var add = new StackPanel();
-            add.Children.Add(Ui.Label("ADD A CLOCK"));
-            var row = new WrapPanel();
-            var cb = ZoneCombo(clockZone ?? "UTC", false, 300); cb.SelectionChanged += (s, e) => { var it = cb.SelectedItem as ComboBoxItem; clockZone = it == null ? null : it.Tag as string; };
-            row.Children.Add(cb);
-            var go = Btn("Add", null, () =>
-            {
-                var it = cb.SelectedItem as ComboBoxItem; var z = it == null ? null : it.Tag as string; if (z == null) return;
-                bool ok; lock (c.Gate) ok = E.AddClock(z, null); Say(ok ? null : "That clock is already there.");
-            }, true);
-            go.Margin = new Thickness(8, 0, 0, 0); row.Children.Add(go);
-            add.Children.Add(row);
-            if (FormMessage != null) add.Children.Add(Note(FormMessage, "circle-info", false));
-            sp.Children.Add(Ui.Card(add));
         }
 
         // ---------------- Settings

@@ -1,6 +1,16 @@
 # Hallow Clock - roadmap
 
-## 1.5 (this)
+## 1.6 (this)
+- **World clocks by city**: own city table (~190 cities) + every Windows zone, searched by city / country / zone / abbreviation /
+  offset; day part (sun / moon), Today / Tomorrow, working hours, offset, summer time; same zone under two names; pin up to 3 to
+  the tray tooltip; move left / right. Pins saved in clock.json (1.5 files load unpinned).
+- **Converter**: a time + day in any zone (or here) shown in all clocks, day changes, DST-correct, skipped / repeated times said.
+- **Focus page**: the pomodoro on its own tab, sessions per day (counted at a round's end), 7-day chart, streak, 30 days; 90 days kept.
+- **Sleep timer**: media key and / or screens off / sleep / shut down; 60 s cancellable countdown (card + window bar) before sleep
+  and shut down; waits for games; nothing done when late (> 5 min); memory only. Tray menu item, pipe `sleep`.
+- **Alarms**: preset day buttons; pipe `alarm <time> [days] [name]`. Ctrl+1..8 / Ctrl+, keys.
+
+## 1.5
 - **Missed list** ("while you were away"): what rang while the PC was locked / asleep, Hallow Clock wasn't running, a game was in
   front, nobody touched the PC for 5 min, or nobody answered for 15 min. Said once when you're back (tray balloon / Hub notice that
   opens the list; a "See them" bar in the window until you've looked), its own Missed page (newest first, why, when, due) with a
@@ -66,3 +76,8 @@
 - ~~**Missed list**: a small "while you were away" history (local only, last 24 h).~~ Done in 1.5.
 - ~~Sentences: "friday next week", "in 2 weeks", "the day after tomorrow".~~ Done in 1.5.
 - Check by hand: the Missed list's lock / idle detection on a real PC (lock with Win+L while a timer runs; leave the PC 5 min).
+- ~~World clocks by city, a converter, focus stats, a sleep timer, alarm days over the pipe.~~ Done in 1.6.
+- Check by hand (1.6): the sleep timer's media key, screens off, sleep and shut down on a real PC (never run in tests), and the
+  pinned clocks in the real tray tooltip (and in Hallow Hub's tray when it hosts Clock).
+- **Hallow Remote / phone** (their own repos): could show `list` -> `worldClocks` and `sleep`, start a sleep timer with `sleep <min>`,
+  set alarms with `alarm <time> [days] [name]` and show `pomodoro status` -> `today` / `streak`. All optional; nothing breaks without it.

@@ -27,6 +27,9 @@ namespace HallowClock
             { "Preview", "volume-low" }, { "Delete", "trash-can" },
             // 1.3
             { "Start pomodoro", "play" }, { "Next part", "forward-step" }, { "Stop pomodoro", "circle-stop" },
+            // 1.6
+            { "Focus", "hourglass-half" }, { "Start focus", "play" }, { "Now", "clock" }, { "+15 min", "plus" }, { "Start sleep timer", "moon" }, { "Cancel sleep timer", "xmark" },
+            { "Sleep now", "moon" }, { "Shut down now", "power-off" },
         };
         static readonly string[][] Prefixes = { new[] { "Update", "download" }, new[] { "Snooze", "bell-slash" } };
         public static string ForLabel(string label)

@@ -2,6 +2,26 @@
 
 Timers, alarms, a stopwatch and quick reminders that **work around your games**. A Hallow family app for Windows 10 / 11.
 
+**What's new in 1.6:**
+- **World clocks by city**: type a city, country, zone name, abbreviation or offset (`tok`, `Brazil`, `pacific`, `cet`, `utc+5:30`)
+  and pick from the list - about 190 cities in Hallow Clock's own table plus every zone Windows knows (no internet). Each clock
+  shows night / morning / afternoon / evening (sun or moon), Today / Tomorrow / Yesterday, working hours, the difference from you,
+  its UTC offset and summer time. The same zone can be added under two names (Tokyo and Osaka). More (...) on a clock: **pin to the
+  tray** (up to 3 show in the tray icon's tooltip), move left / right, remove.
+- **Time zone converter** under the clocks: a time (`9:00`, `3pm`, blank = now), a day (`tomorrow`, `friday`, `28 Mar`,
+  `2027-03-28`) and a zone; it shows that moment in all your clocks with "next day" / "day before". Summer time is followed, and a
+  time the clocks skip or repeat on a DST day is said in plain words ("01:30 doesn't happen in London on 28 Mar ...").
+- **Focus page** (Ctrl+4): the pomodoro with a big countdown, round dots and its lengths, plus focus **sessions per day** - today,
+  the last 7 days (a small chart), a streak and the last 30 days. A session counts when a focus round runs to its end (not when
+  skipped or stopped); 90 days kept in clock.json. Rings around games like every timer.
+- **Sleep timer** (Timers page, tray menu, pipe `sleep`): after 15 min to 24 h, pause what's playing (the media key) and / or turn the
+  screens off, sleep or shut down the PC. **Sleep and shut down always show a 60 s countdown** (a card bottom-right and a bar in
+  the window) with Cancel; during a game the screens / sleep / shut down wait until it closes; if the PC was asleep or Hallow
+  Clock was closed when it was due, nothing is done. Never saved - a restart cancels it.
+- **Alarms**: Weekdays / Weekends / Every day / Once buttons in the new-alarm form; pipe `alarm <time> [days] [name]`
+  (`alarm 7:30 weekdays Gym`, `alarm 6:45 mon,thu`, `alarm 10pm Read`).
+- Ctrl+1 ... Ctrl+8 switch tabs, Ctrl+, opens Settings.
+
 **What's new in 1.5:**
 - **Missed list** ("while you were away"): timers, alarms and reminders that rang while you weren't there to see them - the PC
   was locked or asleep, Hallow Clock wasn't running, a game was in front (so it was only a quiet banner), nobody touched the PC
@@ -85,7 +105,10 @@ and a slim status bar. Same features, settings, pipe commands and status.json.
   Parsed on this PC - no online service. Edit a reminder (pen): new words and / or a new time ("at 9pm"; blank keeps it).
 - **Missed** (1.5): what rang while you were away (locked, asleep, not running, in a game, away from the PC, no answer), the last
   24 hours, on this PC only.
-- **World clocks** from Windows' own time zone list (no internet), with the difference from you and "summer time" when it applies.
+- **World clocks** from Windows' own time zone list and a city table (no internet): search by city, country, zone or offset, day / night,
+  the difference from you and "summer time" when it applies, up to 3 pinned to the tray tooltip; a time zone converter (1.6).
+- **Focus** (1.6): the pomodoro on its own page with sessions per day, the last 7 days and a streak.
+- **Sleep timer** (1.6): pause media and / or screens off / sleep / shut down after a while - sleep and shut down after a 60 s countdown.
 - **Mini timer overlay** (optional): running timers and the stopwatch in a small always-on-top box. Click-through, never takes
   focus, only in a corner you pick (top-right by default) on the monitor you pick - it can't be put over the middle of a screen.
 
@@ -146,9 +169,11 @@ Only this Windows user can open the pipe; never over the network. `--cmd` prints
 
 | Command | Reply |
 |---|---|
-| `ping` | `ok {"app":"Clock","version":"1.5","look":"dark"}` |
+| `ping` | `ok {"app":"Clock","version":"1.6","look":"dark"}` |
 | `status` | `ok` + the same JSON as status.json |
-| `open [timers\|alarms\|stopwatch\|reminders\|clocks\|missed\|settings]` | `ok` (`missed`: 1.5) |
+| `open [timers\|alarms\|stopwatch\|focus\|reminders\|clocks\|missed\|settings]` | `ok` (`missed`: 1.5, `focus`: 1.6) |
+| `alarm <time> [days] [name]` | `ok {"id":"a7","days":"Weekdays","next":"2026-11-30T07:30:00"}` (1.6) - days: `once` `daily` `weekdays` `weekends` `mon,wed,fri` `mon-fri` |
+| `sleep [<min> [media\|nomedia] [none\|screens\|sleep\|shutdown]]` | `ok {"on":true,"seconds":1800,...}` (1.6); `sleep` = status, `sleep cancel`, `sleep add <min>` |
 | `timer <minutes> [label]` | `ok {"id":"t3","seconds":600}` - starts a new timer (minutes 0.1-6000, `2.5` ok) |
 | `remind <minutes> <text>` | `ok {"id":"r2","due":"2026-11-28T21:40:00"}` |
 | `remind <sentence>` | same - `remind in 20 min to stretch`, `remind at 9pm call mum`, `remind tomorrow 8:00 bins` |
@@ -171,7 +196,8 @@ Only this Windows user can open the pipe; never over the network. `--cmd` prints
 `app, version, updated, running, timers, timersRunning, nextTimerSeconds, nextTimerEndsUnixMs, nextTimerTotalSeconds,
 timersPaused, ringingTimers, alarms, alarmsOn, nextAlarmMinutes, nextAlarmUnixMs, reminders, ringing, stopwatchRunning, laps,
 worldClocks, gaming, overlay, trayHosted, look, lastCrash`; 1.3: `pomodoroOn` (bool), `pomodoroRound` (number or null), `pomodoroRounds`,
-`pomodoroBreak` (bool), `hotkeys` (bool: registered now), `tellRemote` (bool). **Never** a timer / alarm label, a reminder's words or a game's name.
+`pomodoroBreak` (bool), `hotkeys` (bool: registered now), `tellRemote` (bool); 1.6: `focusToday`, `focusMinutesToday`, `sleepTimerOn` (bool),
+`sleepTimerSeconds` (number or null), `sleepCountdown` (bool: the 60 s countdown is showing), `worldClocksPinned` (a count - never which). **Never** a timer / alarm label, a reminder's words or a game's name.
 It's rewritten within about 2 s of any change (and every 5 s anyway). `list` also has each alarm's `sound`, `ramp`, `everyDays`
 and `skipping` (1.2), and `pomodoro` (1.3, the same object as the `pomodoro` command).
 
@@ -219,7 +245,7 @@ pipe only.
   clock.json, status.json, crashes\). Add `hallowclock` to the close-apps list.
 - **Hallow Remote**: pipe commands `timer <min> [label]`, `remind <min> <text>` / `remind <sentence>`, `stopwatch start|stop|lap|reset`,
   `list`, `dismiss`, `snooze`, `pause|resume|plus|cancel <id>`; 1.2 adds `quick <min>`, `rename <id> <name>`, `skip|unskip <id>`,
-  `duplicate <id>`, `sound <id> <tone>`; 1.3 adds `pomodoro start|stop|next|status`; 1.4 adds `undo` (optional, within 8 s of a `cancel`); 1.5 adds `open missed` (the Missed list itself stays on the PC). `list` carries labels for the phone; `status`
+  `duplicate <id>`, `sound <id> <tone>`; 1.3 adds `pomodoro start|stop|next|status`; 1.4 adds `undo` (optional, within 8 s of a `cancel`); 1.5 adds `open missed` (the Missed list itself stays on the PC); 1.6 adds `alarm <time> [days] [name]`, `sleep ...`, `open focus`, `list` -> `worldClocks` (zone, name, pinned, time, offsetMinutes) and `sleep`, `pomodoro status` -> `today` / `todayMinutes` / `streak` (all optional). `list` carries labels for the phone; `status`
   doesn't. 1.3: Remote 1.30 takes `clock-ring` (above) and turns it into a phone notice.
 - **Hallow Overlay**: an optional "next timer" line reading status.json as described above (done in Hallow Overlay 1.26).
 - **Hallow Setup**: nothing new in 1.3 (same files, same `--tray`, no registry writes of its own - the hotkeys aren't stored in
@@ -255,7 +281,12 @@ drawn in dark and light, full width and narrow. 1.4: undo delete and the new sen
 stand-ins for the lock, a game and idle time - never the real session; listed once, said once when you're back and not before, the
 24 h limit to the second, at most 100, saved / 1.4 files, never in status.json or `list`) and the new sentences (each form with a
 Friday / Saturday / Sunday / Monday today, month and year ends, 29 February, the UK and US DST changes), the Missed page and its bar
-drawn in dark and light, full width and narrow. Files a test makes are deleted by name.
+drawn in dark and light, full width and narrow. 1.6: every city in the table has a zone on this PC, search (prefix, words, accents,
+countries, abbreviations, offsets, speed), pins and the tooltip length, the converter (day changes, UK / US / Sydney DST, skipped and
+repeated times, day words), focus sessions (counted only at a round's end, the day it ended, streak, 90 days, 1.5 files, the game
+guard), the sleep timer step by step (countdown, cancel, a game, late = nothing) and through the controller with a recording
+stand-in only - the real media key, screens, sleep and shut down are never called in tests or --snap -, `alarm` with days, and the
+Clocks / Focus / sleep pages and the countdown bar in dark and light, full width and narrow. Files a test makes are deleted by name.
 
 Package: `package\` (`INSTALL.bat`, `Install.ps1`, `Uninstall.ps1`, `README.txt`, `HallowClock.exe`, Font Awesome licence).
 

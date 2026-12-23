@@ -25,15 +25,15 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyTitle("Hallow Clock")]
 [assembly: AssemblyProduct("Hallow Clock")]
 [assembly: AssemblyCompany("Hallow")]
-[assembly: AssemblyDescription("Timers, alarms, stopwatch and quick reminders that work around your games")]
-[assembly: AssemblyVersion("1.5.0.0")]
-[assembly: AssemblyFileVersion("1.5.0.0")]
+[assembly: AssemblyDescription("Timers, alarms, stopwatch, reminders, world clocks, focus and a sleep timer that work around your games")]
+[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyFileVersion("1.6.0.0")]
 
 namespace HallowClock
 {
     public static class Program
     {
-        public const string Version = "1.5";
+        public const string Version = "1.6";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -151,6 +151,54 @@ namespace HallowClock
             // 1.3: hotkeys - a recording stand-in in tests, test mode and --snap (never a real RegisterHotKey there)
             Keys = new GameKeys(() => fake ? (IHotkeyHost)(FakeKeys = new FakeHotkeyHost()) : new WinHotkeyHost());
             Keys.Pressed = what => Ui(() => KeyPressed(what));
+            // 1.6: the sleep timer's media key / screens / sleep / shut down - a recording stand-in in tests, test mode and --snap
+            Power = fake ? (IPower)(FakePower = new FakePower()) : new RealPower();
+            countdown = new SleepCountdownWindow(this);
+        }
+        // ---- 1.6: the sleep timer. Sleep and shut down only after the visible 60 s countdown (card + the window's bar) with Cancel;
+        // never while a game is in front (they wait for it to close).
+        public readonly IPower Power;
+        public FakePower FakePower;        // tests: what would have been done
+        readonly SleepCountdownWindow countdown;
+        public int CountdownsShown;        // tests: how many countdowns started
+        public void SleepStep()
+        {
+            bool g = false; try { g = GamingNow(); } catch { }
+            List<string> acts; lock (Gate) acts = E.SleepStep(g);
+            DoSleep(acts);
+        }
+        void DoSleep(List<string> acts)
+        {
+            if (acts == null || acts.Count == 0) return;
+            foreach (var a in acts)
+            {
+                LogLine("sleep timer: " + a);
+                if (a == SleepActs.Media) Power.PauseMedia();
+                else if (a == SleepActs.Screens) Power.ScreensOff();
+                else if (a == SleepActs.Countdown) CountdownsShown++;
+                else if (a == SleepActs.Sleep || a == SleepActs.Shutdown)
+                {
+                    countdown.Close(); SaveNow();
+                    if (a == SleepActs.Sleep) Power.Sleep(); else Power.Shutdown();
+                }
+                else if (a == SleepActs.Ended) { string n; lock (Gate) n = E.Sleep.Note; if (n != null) Flash("moon", n, 3); }
+            }
+            countdown.Update(); WriteStatus(); Refresh();
+        }
+        public bool CancelSleep()
+        {
+            bool ok; lock (Gate) ok = E.CancelSleep();
+            countdown.Close(); if (ok) { WriteStatus(); Refresh(); }
+            return ok;
+        }
+        // the countdown's "Sleep now" / "Shut down now" (only while it counts down - the countdown was seen)
+        public void SleepNowFromCard() { List<string> l; lock (Gate) l = E.SleepNow(); DoSleep(l); }
+        public string StartSleep(double minutes, bool media, string then)
+        {
+            try { lock (Gate) E.StartSleep(minutes, media, then); }
+            catch (ArgumentException e) { return e.Message; }
+            S.SleepMinutes = (int)Math.Max(1, Math.Min(24 * 60, Math.Round(minutes))); S.SleepMedia = media; S.SleepThen = SleepThen.Valid(then); S.Fix(); S.Save();
+            WriteStatus(); Refresh(); return null;
         }
         // ---- 1.3: optional hotkeys while gaming (off by default)
         public readonly GameKeys Keys;
@@ -234,7 +282,7 @@ namespace HallowClock
             return true;
         }
         string balloonPage;
-        void OnTimeChanged(object s, EventArgs e) { Ui(() => { try { TimeZoneInfo.ClearCachedData(); } catch { } lock (Gate) E.Rezone(); if (Main != null) Main.Refresh(); }); }
+        void OnTimeChanged(object s, EventArgs e) { Ui(() => { try { TimeZoneInfo.ClearCachedData(); Places.Forget(); } catch { } lock (Gate) E.Rezone(); if (Main != null) Main.Refresh(); }); }
         void PollGames()
         {
             if (exiting) return;
@@ -252,10 +300,12 @@ namespace HallowClock
             if (exiting) return;
             ticks++;
             lock (Gate) E.Tick();
+            SleepStep();   // 1.6
             if (ticks % 2 == 0) CheckBack();   // 1.5
+            if (countdown.Visible) countdown.Update();
             if (Main != null && Main.IsVisible) Main.Tick();
             if (overlay != null) overlay.Update();
-            if (ticks % 2 == 0 && tray != null) tray.Text = TrayText();
+            if (ticks % 2 == 0 && tray != null) SetTip(tray, TrayText());
             if (dirty && ticks % 4 == 0) { SaveNow(); WriteStatus(); }   // 1.2: status.json follows a change within 2 s (Hallow Overlay's line)
             else if (ticks % 10 == 0) WriteStatus();
         }
@@ -279,8 +329,25 @@ namespace HallowClock
                 if (ring > 0) t += " - " + ring + " ringing";
                 else if (run.Count > 0) t += " - " + (run.Count == 1 ? "timer " : run.Count + " timers, next ") + T.Span(run[0].Remaining(now));
                 else { var a = E.NextAlarm(); if (a != null) t += " - alarm " + T.Clock(Schedule.ToLocal(T.Utc(a.SnoozeTicks > 0 ? a.SnoozeTicks : a.NextTicks), E.Clock.Zone), S.Use24h); }
+                // 1.6: the sleep timer, then the pinned world clocks on their own line
+                if (E.Sleep.Counting) t += "\n" + SleepThen.Verb(E.Sleep.Then) + " in " + T.Span(E.Sleep.CountdownLeft(now));
+                else if (E.Sleep.On) t += "\nSleep timer " + T.Span(E.Sleep.Left(now));
+                var pins = E.PinnedLine(); if (pins.Length > 0) t += "\n" + pins;
             }
-            return t.Length > 63 ? t.Substring(0, 63) : t;
+            return t.Length > TipMax ? t.Substring(0, TipMax - 1).TrimEnd() + "\u2026" : t;
+        }
+        // Windows takes 127 characters in a tray tooltip (WinForms checks for 63): set the longer text past its check, else cut to 63
+        public const int TipMax = 127;
+        static void SetTip(WF.NotifyIcon icon, string text)
+        {
+            try
+            {
+                var f = typeof(WF.NotifyIcon).GetField("text", BindingFlags.NonPublic | BindingFlags.Instance);
+                var u = typeof(WF.NotifyIcon).GetMethod("UpdateIcon", BindingFlags.NonPublic | BindingFlags.Instance);
+                if (f != null && u != null) { if ((string)f.GetValue(icon) == text) return; f.SetValue(icon, text); if (icon.Visible) u.Invoke(icon, new object[] { true }); return; }
+            }
+            catch { }
+            try { icon.Text = text.Length > 63 ? text.Substring(0, 63) : text; } catch { }
         }
 
         // ================================================================ alerts
@@ -429,7 +496,7 @@ namespace HallowClock
 
         // ================================================================ the family pipe
         static string Ok(Dictionary<string, object> d) { return "ok " + Family.Json(d); }
-        public static readonly string[] PageIds = { "timers", "alarms", "stopwatch", "reminders", "clocks", "missed", "settings" };   // 1.5: missed
+        public static readonly string[] PageIds = { "timers", "alarms", "stopwatch", "focus", "reminders", "clocks", "missed", "settings" };   // 1.5: missed; 1.6: focus
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         public static bool Minutes(string s, out double min)
         {
@@ -562,6 +629,38 @@ namespace HallowClock
                         if (arg != "" && arg != "status") { AfterAnswer(before); Ui(Refresh); }
                         lock (Gate) return Ok(PomodoroData());
                     }
+                case "sleep":   // 1.6: sleep [status] | sleep <minutes> [media|nomedia] [none|screens|sleep|shutdown] | sleep add <minutes> | sleep cancel
+                    {
+                        if (arg == "" || arg == "status") { lock (Gate) return Ok(SleepData()); }
+                        if (arg == "cancel") { if (!CancelSleep()) return "error the sleep timer isn't on"; lock (Gate) return Ok(SleepData()); }
+                        if (arg == "add")
+                        {
+                            double am; if (parts.Length < 3 || !Minutes(parts[2], out am)) return "error use sleep add <minutes>";
+                            bool ok; lock (Gate) ok = E.AddSleep(am);
+                            if (!ok) return "error the sleep timer isn't counting (or it's in its last 60 s)";
+                            Ui(Refresh); lock (Gate) return Ok(SleepData());
+                        }
+                        double sm; if (!Minutes(arg, out sm) || sm > 24 * 60) return "error use sleep <minutes> [media|nomedia] [none|screens|sleep|shutdown], sleep add <minutes>, sleep cancel";
+                        bool media = true; string then = SleepThen.None;
+                        foreach (var w in parts.Skip(2).Select(x => x.ToLowerInvariant()))
+                        {
+                            if (w == "media") media = true; else if (w == "nomedia" || w == "no-media") media = false;
+                            else if (SleepThen.All.Contains(w)) then = w; else if (w == "off" || w == "screen") then = SleepThen.Screens;
+                            else return "error unknown word \"" + w + "\" - use media, nomedia, none, screens, sleep or shutdown";
+                        }
+                        var err = StartSleep(sm, media, then);
+                        if (err != null) return "error " + err;
+                        lock (Gate) return Ok(SleepData());
+                    }
+                case "alarm":   // 1.6: alarm <time> [once|daily|weekdays|weekends|mon,wed,fri] [name...]
+                    {
+                        int h, m; if (arg == "" || !Entry.ClockTime(parts[1], out h, out m)) return "error use alarm <time> [once|daily|weekdays|weekends|mon,wed,fri] [name]   (time like 07:30 or 7:30pm)";
+                        int days = 0; var nameAt = 2;
+                        if (parts.Length > 2 && Entry.Days(parts[2], out days)) nameAt = 3; else days = 0;
+                        Alarm a; lock (Gate) a = E.AddAlarm(new AlarmSpec { Hour = h, Minute = m, Days = days, Label = rest(nameAt) });
+                        Ui(Refresh);
+                        lock (Gate) return Ok(new Dictionary<string, object> { { "id", a.Id }, { "time", a.Hour.ToString("00") + ":" + a.Minute.ToString("00") }, { "days", a.DaysText }, { "next", Family.Time(Schedule.ToLocal(T.Utc(a.NextTicks), E.Clock.Zone)) } });
+                    }
                 case "dismiss": { var n = Dismiss(arg == "" ? null : parts[1]); return Ok(new Dictionary<string, object> { { "dismissed", n } }); }
                 case "snooze": { var n = Snooze(arg == "" ? null : parts[1]); return Ok(new Dictionary<string, object> { { "snoozed", n }, { "minutes", S.SnoozeMinutes } }); }
                 case "menu": return Ok(new Dictionary<string, object> { { "app", "Clock" }, { "items", MenuItems() } });
@@ -583,7 +682,8 @@ namespace HallowClock
             var p = E.Pomodoro; var t = p.On ? E.Timer(p.TimerId) : null;
             return new Dictionary<string, object> { { "on", p.On }, { "phase", p.On ? p.Phase : null }, { "round", p.On ? (object)p.Round : null }, { "rounds", S.PomoRounds },
                 { "id", t == null ? null : t.Id }, { "state", t == null ? null : t.State }, { "seconds", t == null ? null : (object)(int)Math.Ceiling(t.Remaining(E.Now)) },
-                { "focus", S.PomoFocus }, { "short", S.PomoShort }, { "long", S.PomoLong }, { "auto", S.PomoAuto } };
+                { "focus", S.PomoFocus }, { "short", S.PomoShort }, { "long", S.PomoLong }, { "auto", S.PomoAuto },
+                { "today", E.FocusToday().Sessions }, { "todayMinutes", (int)Math.Round(E.FocusToday().Minutes) }, { "streak", E.FocusStreak() } };   // 1.6
         }
         // list: what Hallow Remote shows (labels ARE here: the pipe only answers this Windows user)
         public Dictionary<string, object> ListData()
@@ -599,7 +699,18 @@ namespace HallowClock
                 { "stopwatch", new Dictionary<string, object> { { "running", E.Watch.Running }, { "ms", (long)E.Watch.ElapsedMs(now) }, { "laps", E.Watch.Laps.Count } } },
                 { "ringing", E.RingingNow().Select(a => (object)new Dictionary<string, object> { { "id", a.Id }, { "kind", a.Kind }, { "item", a.ItemId }, { "title", a.Title }, { "text", a.Text }, { "missed", a.Missed } }).ToList() },
                 { "pomodoro", PomodoroData() },   // 1.3
+                // 1.6: the world clocks (with the time there now) and the sleep timer
+                { "worldClocks", E.D.Clocks.Select(c => { var tz = Places.Find(c.Zone); return (object)new Dictionary<string, object> { { "zone", c.Zone }, { "name", tz == null ? c.Label : c.Name(tz) }, { "pinned", c.Pinned },
+                    { "time", tz == null ? null : Family.Time(Schedule.ToLocal(now, tz)) }, { "offsetMinutes", tz == null ? (object)null : (int)tz.GetUtcOffset(now).TotalMinutes } }; }).ToList() },
+                { "sleep", SleepData() },
             };
+        }
+        // 1.6: the sleep timer for the pipe and list (with the gate held)
+        public Dictionary<string, object> SleepData()
+        {
+            var s = E.Sleep; var now = E.Now;
+            return new Dictionary<string, object> { { "on", s.On }, { "seconds", s.On ? (object)(int)Math.Ceiling(s.Left(now)) : null }, { "media", s.On && s.Media }, { "then", s.On ? s.Then : null },
+                { "countdown", s.Counting }, { "countdownSeconds", s.Counting ? (object)(int)Math.Ceiling(s.CountdownLeft(now)) : null }, { "waitingForGame", s.On && s.Held }, { "note", s.Note } };
         }
         public List<object> MenuItems()
         {
@@ -614,6 +725,8 @@ namespace HallowClock
             l.Add(it("stopwatch", watch ? "Stop the stopwatch" : "Start the stopwatch"));
             bool pomo; lock (Gate) pomo = E.Pomodoro.On;
             l.Add(it("pomodoro", pomo ? "Stop the pomodoro" : "Start a pomodoro"));   // 1.3
+            bool sleepOn; lock (Gate) sleepOn = E.Sleep.On;   // 1.6
+            l.Add(sleepOn ? it("sleep-cancel", "Cancel the sleep timer") : it("sleep" + S.SleepMinutes, "Sleep timer " + S.SleepMinutes + " min"));
             l.Add(it("overlay", S.Overlay ? "Hide the mini overlay" : "Show the mini overlay"));
             l.Add(new Dictionary<string, object> { { "id", "-" } });
             l.Add(it("alarms", "Alarms")); l.Add(it("reminders", "Reminders")); l.Add(it("settings", "Settings"));
@@ -630,6 +743,13 @@ namespace HallowClock
                 lock (Gate) { before = E.RingingNow(); E.Quick(m, out extended); }
                 AfterAnswer(before);
                 Flash("hourglass-half", extended ? "+" + m + " min on the timer" : m + " min timer started", 2.5); Refresh(); return null;
+            }
+            if (id == "sleep-cancel") { if (CancelSleep()) Flash("moon", "Sleep timer cancelled", 2.5); return null; }   // 1.6
+            if (id.StartsWith("sleep"))
+            {
+                int m; if (!int.TryParse(id.Substring(5), out m) || m <= 0 || m > 24 * 60) return "unknown item";
+                var err = StartSleep(m, S.SleepMedia, S.SleepThen); if (err != null) return err;
+                Flash("moon", "Sleep timer " + m + " min - " + SleepTimer.Plan(S.SleepMedia, S.SleepThen).ToLowerInvariant(), 2.5); return null;
             }
             if (id.StartsWith("timer"))
             {
@@ -648,7 +768,7 @@ namespace HallowClock
                         AfterAnswer(before); Flash("hourglass-half", on ? "Pomodoro stopped" : "Pomodoro started - " + S.PomoFocus + " min focus", 2.5); Refresh(); return null;
                     }
                 case "overlay": S.Overlay = !S.Overlay; S.Save(); OverlayChanged(); return null;
-                case "alarms": case "reminders": case "settings": case "timers": case "stopwatch-page": case "clocks": case "missed": OpenMain(id == "stopwatch-page" ? "stopwatch" : id); return null;
+                case "alarms": case "reminders": case "settings": case "timers": case "stopwatch-page": case "clocks": case "missed": case "focus": OpenMain(id == "stopwatch-page" ? "stopwatch" : id); return null;
             }
             return "unknown item";
         }
@@ -705,6 +825,7 @@ namespace HallowClock
             try { Keys.Off(); } catch { }   // 1.3: the hotkeys go with it
             var sn = N as ScreenNotifier; if (sn != null) sn.CloseAll();
             if (overlay != null) overlay.Close();
+            try { countdown.Close(); } catch { }   // 1.6: a sleep timer goes with it (nothing sleeps after Quit)
             if (tray != null) { tray.Visible = false; tray.Dispose(); }
             foreach (Window w in Application.Current.Windows.Cast<Window>().ToList()) try { w.Close(); } catch { }
             Application.Current.Shutdown();

@@ -14,6 +14,9 @@
 #                        1.5 (tests\ClockTests15.cs): the Missed list (locked / asleep / not running / a game / away / no answer,
 #                        said once when you're back, 24 h, never in status.json or the pipe; the page and its bar in dark and light)
 #                        and "the day after tomorrow", "in 2 weeks", "friday next week" (a Friday today, month / year ends, DST).
+#                        1.6 (tests\ClockTests16.cs): world clocks by city (the table, search, pins, the tooltip), the converter
+#                        (DST gaps / repeats), focus sessions per day, the sleep timer (a recording stand-in only - never the real
+#                        media key, screens, sleep or shut down), `alarm` with days, and the new pages in dark and light.
 param([switch]$Tests)
 $ErrorActionPreference = 'Stop'
 $fw = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"

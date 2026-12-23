@@ -262,5 +262,34 @@ namespace HallowClock
             }
             return hour <= 23;
         }
+        // 1.6: an alarm's days in one word - "once", "daily" / "everyday", "weekdays", "weekends", or days "mon,wed,fri" / "mon-fri"
+        // / "sat+sun" -> the Alarm.Days bits (false = not days)
+        public static bool Days(string text, out int days)
+        {
+            days = 0; var s = (text ?? "").Trim().ToLowerInvariant();
+            switch (s)
+            {
+                case "once": case "one-off": return true;
+                case "daily": case "everyday": case "every-day": case "always": days = Alarm.Every; return true;
+                case "weekdays": case "workdays": days = Alarm.Weekdays; return true;
+                case "weekends": case "weekend": days = Alarm.Weekend; return true;
+            }
+            var names = new[] { "sun", "mon", "tue", "wed", "thu", "fri", "sat" };
+            Func<string, int> day = w => { for (int i = 0; i < 7; i++) if (w.Length >= 2 && (names[i].StartsWith(w) || (w.Length >= 3 && w.StartsWith(names[i])))) return i; return -1; };
+            var parts = s.Split(new[] { ',', '+', '/' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0) return false;
+            foreach (var p in parts)
+            {
+                var r = p.Split('-');
+                if (r.Length == 2)
+                {
+                    int a = day(r[0]), b = day(r[1]); if (a < 0 || b < 0) return false;
+                    for (int i = a; ; i = (i + 1) % 7) { days |= 1 << i; if (i == b) break; }
+                }
+                else if (r.Length == 1) { int d = day(p); if (d < 0) return false; days |= 1 << d; }
+                else return false;
+            }
+            return days != 0;
+        }
     }
 }

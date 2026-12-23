@@ -81,6 +81,10 @@ namespace HallowClock
         [DataMember] public bool PomoAuto = true;            // the next part starts by itself (else it waits for Start)
         [DataMember] public bool Hotkeys;                    // off until you switch it on: Ctrl+Alt+Shift+<key> dismisses / snoozes while gaming
         [DataMember] public string HotkeyDismiss = "D", HotkeySnooze = "S";   // GameKeys.Keys, "" = that one off
+        // ---- 1.6 the sleep timer's last choices (older settings files load with these defaults)
+        [DataMember] public int SleepMinutes = 30;
+        [DataMember] public bool SleepMedia = true;            // pause what's playing (the media key)
+        [DataMember] public string SleepThen = HallowClock.SleepThen.None;   // then: nothing / the screens off / sleep / shut down
 
         [OnDeserializing] void Defaults(StreamingContext c)
         {
@@ -88,6 +92,7 @@ namespace HallowClock
             BannerSeconds = 8; SnoozeMinutes = 9; OverlayCorner = Corners.TopRight; OverlayMonitor = "auto"; OverlayMarginX = 24; OverlayMarginY = 24; OverlayOpacity = 85;
             Use24h = true; UseHallowIcon = true; UseHallowAccent = true; Look = HallowClock.Look.Follow;
             TellRemote = true; PomoFocus = 25; PomoShort = 5; PomoLong = 15; PomoRounds = 4; PomoAuto = true; Hotkeys = false; HotkeyDismiss = "D"; HotkeySnooze = "S";   // 1.3
+            SleepMinutes = 30; SleepMedia = true; SleepThen = HallowClock.SleepThen.None;   // 1.6
         }
 
         public void Fix()
@@ -109,6 +114,7 @@ namespace HallowClock
             PomoFocus = Clamp(PomoFocus, 1, 180); PomoShort = Clamp(PomoShort, 1, 60); PomoLong = Clamp(PomoLong, 1, 120); PomoRounds = Clamp(PomoRounds, 1, 12);
             HotkeyDismiss = GameKeys.Valid(HotkeyDismiss, "D"); HotkeySnooze = GameKeys.Valid(HotkeySnooze, "S");
             if (HotkeySnooze != "" && HotkeySnooze == HotkeyDismiss) HotkeySnooze = HotkeyDismiss == "S" ? "D" : "S";   // never the same combo twice
+            SleepMinutes = Clamp(SleepMinutes, 1, 24 * 60); SleepThen = HallowClock.SleepThen.Valid(SleepThen); if (!SleepMedia && SleepThen == HallowClock.SleepThen.None) SleepMedia = true;   // 1.6
         }
         static int Clamp(int v, int lo, int hi) { return Math.Max(lo, Math.Min(hi, v)); }
 
