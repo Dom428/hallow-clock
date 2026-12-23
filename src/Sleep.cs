@@ -72,6 +72,12 @@ namespace HallowClock
             l.Add(Then); Finish(Then == SleepThen.Shutdown ? "Shutting down." : "Going to sleep."); return l;
         }
         string Done() { return Media && Then == SleepThen.Screens ? "Sleep timer done - paused what was playing and turned the screens off." : Media ? "Sleep timer done - paused what was playing." : "Sleep timer done - turned the screens off."; }
+        // the controller found nothing playing: say so instead of "paused what was playing"
+        public void NothingPlaying()
+        {
+            if (Note == null) return;
+            Note = Note.Replace("paused what was playing and turned the screens off.", "turned the screens off (nothing was playing).").Replace("paused what was playing.", "nothing was playing, so nothing was paused.");
+        }
         void Finish(string note) { On = false; CountdownTicks = 0; Held = false; Acted = false; Note = note; }
 
         // twice a second: what's due now. gaming = a full-screen game is in front (sleep / shut down wait for it to close).
@@ -126,7 +132,14 @@ namespace HallowClock
     public class FakePower : IPower
     {
         public readonly List<string> Done = new List<string>();
-        public bool PauseMedia() { Done.Add(SleepActs.Media); return true; }
+        // made-up players (null = none set: it just records); KeysSent = how often the play / pause key would have gone out
+        public List<FakeMediaSession> Sessions; public FakeMediaSession Current; public int KeysSent;
+        public bool PauseMedia()
+        {
+            Done.Add(SleepActs.Media);
+            if (Sessions == null) return true;
+            return MediaPause.Run(Sessions.Cast<IMediaSession>().ToList(), Current, () => { KeysSent++; if (Current != null) Current.IsPlaying = !Current.IsPlaying; return true; }) > 0;
+        }
         public bool ScreensOff() { Done.Add(SleepActs.Screens); return true; }
         public bool Sleep() { Done.Add(SleepActs.Sleep); return true; }
         public bool Shutdown() { Done.Add(SleepActs.Shutdown); return true; }
@@ -138,8 +151,18 @@ namespace HallowClock
         [DllImport("powrprof.dll", SetLastError = true)] static extern bool SetSuspendState(bool hibernate, bool force, bool wakeupEventsDisabled);
         static bool Blocked { get { return Paths.TestMode || Snap.On; } }   // a second lock: the controller never builds this in tests anyway
 
-        // the play / pause media key - what Windows' own keyboard key does (the app that's playing pauses)
+        // pause only what's playing (Windows' media sessions; never starts anything - see MediaSessions.cs). The WinRT calls run on
+        // their own MTA thread, waited for at most 6 s; true = something was paused.
         public bool PauseMedia()
+        {
+            if (Blocked) return false;
+            int n = 0;
+            var th = new System.Threading.Thread(() => { try { n = MediaSessions.PausePlaying(Key); } catch { n = 0; } });
+            th.IsBackground = true; th.SetApartmentState(System.Threading.ApartmentState.MTA); th.Start();
+            return th.Join(6000) && n > 0;
+        }
+        // the play / pause media key - only ever sent by MediaPause when the session it goes to is playing
+        static bool Key()
         {
             if (Blocked) return false;
             const byte VK_MEDIA_PLAY_PAUSE = 0xB3; const uint KEYUP = 2;

@@ -76,6 +76,7 @@ namespace HallowClock.Tests
                 Focus16();
                 Sleep16();
                 SleepCtl16();
+                Media16();
                 Alarms16();
                 Pages16();
             }

@@ -14,7 +14,7 @@ Timers, alarms, a stopwatch and quick reminders that **work around your games**.
 - **Focus page** (Ctrl+4): the pomodoro with a big countdown, round dots and its lengths, plus focus **sessions per day** - today,
   the last 7 days (a small chart), a streak and the last 30 days. A session counts when a focus round runs to its end (not when
   skipped or stopped); 90 days kept in clock.json. Rings around games like every timer.
-- **Sleep timer** (Timers page, tray menu, pipe `sleep`): after 15 min to 24 h, pause what's playing (the media key) and / or turn the
+- **Sleep timer** (Timers page, tray menu, pipe `sleep`): after 15 min to 24 h, pause what's playing (only what Windows says is playing - it never starts anything) and / or turn the
   screens off, sleep or shut down the PC. **Sleep and shut down always show a 60 s countdown** (a card bottom-right and a bar in
   the window) with Cancel; during a game the screens / sleep / shut down wait until it closes; if the PC was asleep or Hallow
   Clock was closed when it was due, nothing is done. Never saved - a restart cancels it.
@@ -285,7 +285,7 @@ drawn in dark and light, full width and narrow. 1.6: every city in the table has
 countries, abbreviations, offsets, speed), pins and the tooltip length, the converter (day changes, UK / US / Sydney DST, skipped and
 repeated times, day words), focus sessions (counted only at a round's end, the day it ended, streak, 90 days, 1.5 files, the game
 guard), the sleep timer step by step (countdown, cancel, a game, late = nothing) and through the controller with a recording
-stand-in only - the real media key, screens, sleep and shut down are never called in tests or --snap -, `alarm` with days, and the
+stand-in only - the real media sessions, screens, sleep and shut down are never called in tests or --snap -, `alarm` with days, and the Pausing media: playing -> paused, paused -> left alone, no player -> nothing, the key only as a fallback when the session it goes to is playing.
 Clocks / Focus / sleep pages and the countdown bar in dark and light, full width and narrow. Files a test makes are deleted by name.
 
 Package: `package\` (`INSTALL.bat`, `Install.ps1`, `Uninstall.ps1`, `README.txt`, `HallowClock.exe`, Font Awesome licence).

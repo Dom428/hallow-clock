@@ -28,7 +28,9 @@ $refs = "$wpf\PresentationFramework.dll", "$wpf\PresentationCore.dll", "$wpf\Win
     "$fw\System.IO.Compression.dll", "$fw\System.IO.Compression.FileSystem.dll", "$fw\System.Web.Extensions.dll", "$fw\System.Xml.dll",
     # Windows toast notifications (Windows.UI.Notifications, like Hallow Gear / Net) - Windows' own metadata and the .NET WinRT bridge
     "$fw\System.Runtime.dll", "$fw\System.Runtime.WindowsRuntime.dll", "$fw\System.Runtime.InteropServices.WindowsRuntime.dll",
-    "$env:WINDIR\System32\WinMetadata\Windows.Foundation.winmd", "$env:WINDIR\System32\WinMetadata\Windows.UI.winmd", "$env:WINDIR\System32\WinMetadata\Windows.Data.winmd"
+    "$env:WINDIR\System32\WinMetadata\Windows.Foundation.winmd", "$env:WINDIR\System32\WinMetadata\Windows.UI.winmd", "$env:WINDIR\System32\WinMetadata\Windows.Data.winmd",
+    # 1.6: Windows' media sessions (Windows.Media.Control, like Hallow Remote) - the sleep timer pauses only what is playing
+    "$env:WINDIR\System32\WinMetadata\Windows.Media.winmd"
 # app.manifest: per-monitor DPI aware v2 (embedded), runs as the user
 $common = @('/nologo', '/optimize+', '/platform:anycpu', "/win32icon:$src\hallow.ico", "/win32manifest:$src\app.manifest", "/resource:$src\Theme.xaml,HallowClock.Theme.xaml", "/resource:$src\hallow.ico,HallowClock.hallow.ico") + ($refs | ForEach-Object { "/reference:$_" })
 $files = Get-ChildItem $src -Filter *.cs | ForEach-Object FullName

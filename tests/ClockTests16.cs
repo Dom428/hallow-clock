@@ -363,5 +363,35 @@ namespace HallowClock.Tests
             }
             Look.IsLight = false; Snap.On = false; Program.LoadTheme(Application.Current);
         }
+
+        // ---------------- 1.6: the sleep timer pauses only what is playing - it never starts anything (made-up players only)
+        static void Media16()
+        {
+            int keys = 0; Func<bool> key = () => { keys++; return true; };
+            var p = new FakeMediaSession(true);
+            Ok(MediaPause.Run(new List<IMediaSession> { p }, p, key) == 1 && !p.IsPlaying && keys == 0, "media: playing -> paused (asked to pause, no key)");
+            var q = new FakeMediaSession(false);
+            Ok(MediaPause.Run(new List<IMediaSession> { q }, q, key) == 0 && !q.IsPlaying && q.PauseCalls == 0 && keys == 0, "media: paused -> stays paused (not touched, no key)");
+            Ok(MediaPause.Run(new List<IMediaSession>(), null, key) == 0 && keys == 0, "media: no session -> nothing");
+            Ok(MediaPause.Run(null, null, key) == 0 && keys == 0, "media: Windows' list not available -> nothing (no blind key)");
+            var a = new FakeMediaSession(true); var b = new FakeMediaSession(false); var c2 = new FakeMediaSession(true);
+            Ok(MediaPause.Run(new List<IMediaSession> { a, b, c2 }, b, key) == 2 && !a.IsPlaying && !b.IsPlaying && !c2.IsPlaying && b.PauseCalls == 0 && keys == 0, "media: two playing + one paused -> both paused, the paused one untouched");
+            var r = new FakeMediaSession(true) { Refuses = true };
+            Ok(MediaPause.Run(new List<IMediaSession> { r }, r, key) == 1 && keys == 1, "media: a playing one that won't pause -> the key once (it's the current one and playing)");
+            keys = 0; var r2 = new FakeMediaSession(true) { Refuses = true }; var idle = new FakeMediaSession(false);
+            Ok(MediaPause.Run(new List<IMediaSession> { r2, idle }, idle, key) == 0 && keys == 0 && !idle.IsPlaying, "media: ...but not when the key would go to a paused one (it would start it)");
+            Ok(MediaPause.Run(new List<IMediaSession> { r2 }, null, key) == 0 && keys == 0, "media: ...nor with no current session");
+            // through the controller (FakePower with made-up players)
+            var clock = new FakeClock(U(2026, 11, 30, 22, 0), London);
+            var ctl = new Controller(false, clock, new RecordingNotifier(), new ClockData()); ctl.RemotePush = line => null; ctl.GamingNow = () => false; ctl.E.Tick();
+            var fp = ctl.FakePower; var player = new FakeMediaSession(true); fp.Sessions = new List<FakeMediaSession> { player }; fp.Current = player;
+            ctl.Command("sleep 1"); clock.AdvanceSeconds(61); ctl.SleepStep();
+            Ok(!player.IsPlaying && fp.KeysSent == 0 && ctl.E.Sleep.Note.Contains("paused what was playing"), "sleep: the playing player is paused, no key");
+            ctl.Command("sleep 1"); clock.AdvanceSeconds(61); ctl.SleepStep();
+            Ok(!player.IsPlaying && fp.KeysSent == 0 && player.PauseCalls == 1 && ctl.E.Sleep.Note.Contains("nothing was playing"), "sleep: already paused -> stays paused, and it says nothing was playing");
+            fp.Sessions = new List<FakeMediaSession>(); fp.Current = null; ctl.Command("sleep 1 media screens"); clock.AdvanceSeconds(61); ctl.SleepStep();
+            Ok(fp.KeysSent == 0 && fp.Done.Last() == SleepActs.Screens && ctl.E.Sleep.Note.Contains("turned the screens off (nothing was playing)"), "sleep: no player at all -> nothing paused, the screens still go off");
+            Ok(!(ctl.Power is RealPower), "media: tests never reach Windows' real media sessions");
+        }
     }
 }

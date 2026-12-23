@@ -83,7 +83,7 @@ namespace HallowClock
         [DataMember] public string HotkeyDismiss = "D", HotkeySnooze = "S";   // GameKeys.Keys, "" = that one off
         // ---- 1.6 the sleep timer's last choices (older settings files load with these defaults)
         [DataMember] public int SleepMinutes = 30;
-        [DataMember] public bool SleepMedia = true;            // pause what's playing (the media key)
+        [DataMember] public bool SleepMedia = true;            // pause what's playing (only playing media sessions; never starts anything)
         [DataMember] public string SleepThen = HallowClock.SleepThen.None;   // then: nothing / the screens off / sleep / shut down
 
         [OnDeserializing] void Defaults(StreamingContext c)

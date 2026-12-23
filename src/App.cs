@@ -151,7 +151,7 @@ namespace HallowClock
             // 1.3: hotkeys - a recording stand-in in tests, test mode and --snap (never a real RegisterHotKey there)
             Keys = new GameKeys(() => fake ? (IHotkeyHost)(FakeKeys = new FakeHotkeyHost()) : new WinHotkeyHost());
             Keys.Pressed = what => Ui(() => KeyPressed(what));
-            // 1.6: the sleep timer's media key / screens / sleep / shut down - a recording stand-in in tests, test mode and --snap
+            // 1.6: the sleep timer's media pause / screens / sleep / shut down - a recording stand-in in tests, test mode and --snap
             Power = fake ? (IPower)(FakePower = new FakePower()) : new RealPower();
             countdown = new SleepCountdownWindow(this);
         }
@@ -173,7 +173,7 @@ namespace HallowClock
             foreach (var a in acts)
             {
                 LogLine("sleep timer: " + a);
-                if (a == SleepActs.Media) Power.PauseMedia();
+                if (a == SleepActs.Media) { if (!Power.PauseMedia()) lock (Gate) E.Sleep.NothingPlaying(); }   // only what plays is paused; nothing starts
                 else if (a == SleepActs.Screens) Power.ScreensOff();
                 else if (a == SleepActs.Countdown) CountdownsShown++;
                 else if (a == SleepActs.Sleep || a == SleepActs.Shutdown)
