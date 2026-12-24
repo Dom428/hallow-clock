@@ -45,6 +45,14 @@ namespace HallowClock
             var on = gameMon ?? main;
             return new Route { Way = Way.Banner, Monitor = on, Corner = Corners.Valid(s.BannerCorner, Corners.TopRight), Sound = gs, Volume = s.GameVolume, Repeats = 1 };
         }
+        // 1.7: a quiet alert plays once; a brief one is always the click-through banner that goes by itself, on the monitor the rules
+        // above picked. Neither cuts off something that's still ringing (its sound repeats, theirs would stop it).
+        public static void Soften(Route r, Alert a, bool otherRings)
+        {
+            if (!a.Quiet && !a.Brief) return;
+            if (a.Brief && r.Way != Way.Banner) { r.Way = Way.Banner; r.Corner = Corners.TopRight; }
+            r.Repeats = 1; r.Ramp = false; if (otherRings) r.Sound = false;
+        }
     }
 
     // what actually shows an alert. The real one draws windows and plays sounds; tests and test mode use a recording one.

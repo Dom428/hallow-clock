@@ -1,6 +1,15 @@
 # Hallow Clock - roadmap
 
-## 1.6 (this)
+## 1.7 (this)
+- **Countdowns**: a page of days until a date (optional time, every year), sorted by next, passed ones clearable; the date in its own
+  box or in the name ("GTA on 19 November"). Stored as a calendar date, so DST and time zones can't make it one off; 29 Feb = 28 Feb in
+  ordinary years. Optional quiet notice on the day (once, one sound, the usual game rules).
+- **Sequences** (interval timers): up to 20 named steps x 1-99 rounds, chained from each step's exact end (no drift; sleep and restart
+  like timers, one alert per catch-up); pause, skip, stop, "Wait for me first"; saved. Changes are self-hiding banners with one sound.
+- status.json: counts and states only. Pipe `open countdowns`.
+- Switches, tabs and option buttons work for screen readers and other accessibility tools.
+
+## 1.6
 - **World clocks by city**: own city table (~190 cities) + every Windows zone, searched by city / country / zone / abbreviation /
   offset; day part (sun / moon), Today / Tomorrow, working hours, offset, summer time; same zone under two names; pin up to 3 to
   the tray tooltip; move left / right. Pins saved in clock.json (1.5 files load unpinned).
@@ -79,5 +88,6 @@
 - ~~World clocks by city, a converter, focus stats, a sleep timer, alarm days over the pipe.~~ Done in 1.6.
 - Check by hand (1.6): the sleep timer's media pause (real players: Spotify, a browser video), screens off, sleep and shut down on a real PC (never run in tests), and the
   pinned clocks in the real tray tooltip (and in Hallow Hub's tray when it hosts Clock).
+- Check by hand (1.7): the sounds of a sequence through real speakers, its banner over a real game, and a sequence across a real sleep.
 - **Hallow Remote / phone** (their own repos): could show `list` -> `worldClocks` and `sleep`, start a sleep timer with `sleep <min>`,
   set alarms with `alarm <time> [days] [name]` and show `pomodoro status` -> `today` / `streak`. All optional; nothing breaks without it.

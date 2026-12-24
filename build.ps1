@@ -17,13 +17,15 @@
 #                        1.6 (tests\ClockTests16.cs): world clocks by city (the table, search, pins, the tooltip), the converter
 #                        (DST gaps / repeats), focus sessions per day, the sleep timer (a recording stand-in only - never the real
 #                        media key, screens, sleep or shut down), `alarm` with days, and the new pages in dark and light.
+#                        1.7 (tests\ClockTests17.cs): countdowns (calendar days across DST and time zones, 29 Feb, the notice) and
+#                        timer sequences (steps, rounds, waiting, sleep / restart, the game rules), and the tabs in a narrow window.
 param([switch]$Tests)
 $ErrorActionPreference = 'Stop'
 $fw = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
 $wpf = "$fw\WPF"
 $src = Join-Path $PSScriptRoot 'src'
 $out = Join-Path $PSScriptRoot 'HallowClock.exe'
-$refs = "$wpf\PresentationFramework.dll", "$wpf\PresentationCore.dll", "$wpf\WindowsBase.dll", "$fw\System.Xaml.dll",
+$refs = "$wpf\PresentationFramework.dll", "$wpf\PresentationCore.dll", "$wpf\WindowsBase.dll", "$wpf\UIAutomationProvider.dll", "$wpf\UIAutomationTypes.dll", "$fw\System.Xaml.dll",
     "$fw\System.Windows.Forms.dll", "$fw\System.Drawing.dll", "$fw\System.Runtime.Serialization.dll", "$fw\System.Core.dll",
     "$fw\System.IO.Compression.dll", "$fw\System.IO.Compression.FileSystem.dll", "$fw\System.Web.Extensions.dll", "$fw\System.Xml.dll",
     # Windows toast notifications (Windows.UI.Notifications, like Hallow Gear / Net) - Windows' own metadata and the .NET WinRT bridge

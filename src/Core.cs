@@ -214,6 +214,8 @@ namespace HallowClock
         [DataMember] public long LastTickTicks;   // UTC of the last check (so a restart knows what it missed)
         [DataMember] public PomodoroData Pomodoro = new PomodoroData();   // 1.3 (missing in older files = off)
         [DataMember] public List<AwayEntry> Away = new List<AwayEntry>();   // 1.5: the Missed list, last 24 h (missing in older files = empty)
+        [DataMember] public List<Countdown> Countdowns = new List<Countdown>();   // 1.7 (missing in older files = none)
+        [DataMember] public List<Sequence> Sequences = new List<Sequence>();      // 1.7
 
         public void Fix()
         {
@@ -235,8 +237,13 @@ namespace HallowClock
             Pomodoro.Days.RemoveAll(x => x == null || x.Sessions <= 0 || x.Date == null);
             Pomodoro.Days = PomodoroData.Keep(Pomodoro.Days);
             if (Pomodoro.On && !Timers.Any(t => t.Id == Pomodoro.TimerId)) { Pomodoro.On = false; Pomodoro.TimerId = null; }   // its timer was removed
+            // 1.7
+            if (Countdowns == null) Countdowns = new List<Countdown>(); if (Sequences == null) Sequences = new List<Sequence>();
+            Countdowns.RemoveAll(x => x == null || x.Id == null || x.Day.Year < HallowClock.Countdowns.MinYear || x.Day.Year > HallowClock.Countdowns.MaxYear);
+            foreach (var x in Countdowns) { x.Hour = Math.Max(-1, Math.Min(23, x.Hour)); x.Minute = Math.Max(0, Math.Min(59, x.Minute)); if (string.IsNullOrWhiteSpace(x.Name)) x.Name = "Countdown"; }
+            Sequences.RemoveAll(x => x == null || x.Id == null || !x.Fix());
             int max = 0;
-            foreach (var id in Timers.Select(x => x.Id).Concat(Alarms.Select(x => x.Id)).Concat(Reminders.Select(x => x.Id)))
+            foreach (var id in Timers.Select(x => x.Id).Concat(Alarms.Select(x => x.Id)).Concat(Reminders.Select(x => x.Id)).Concat(Countdowns.Select(x => x.Id)).Concat(Sequences.Select(x => x.Id)))
             { int n; if (id != null && id.Length > 1 && int.TryParse(id.Substring(1), out n)) max = Math.Max(max, n); }
             if (NextId <= max) NextId = max + 1;
         }
@@ -370,11 +377,16 @@ namespace HallowClock
         public bool Missed;                            // came due while the PC slept / Hallow Clock wasn't running
         public string MissedNote;                      // "Missed at 07:00 while your PC was asleep"
         public string MissedWhy;                       // 1.5: AwayWhy.Asleep / AwayWhy.Closed when Missed
-        public string Icon { get { return Kind == Kinds.Alarm ? "bell" : Kind == Kinds.Reminder ? "note-sticky" : "hourglass-half"; } }
+        // 1.7
+        public bool Quiet;                             // rings, but the sound plays once (a countdown's day)
+        public bool Brief;                             // a banner that goes by itself, nothing to answer (a sequence's next step)
+        public string Sub;                             // the banner's second line
+        public bool Sequence, NoPush;                  // from a timer sequence; not sent to Hallow Remote
+        public string Icon { get { return Quiet ? "calendar-days" : Kind == Kinds.Alarm ? "bell" : Kind == Kinds.Reminder ? "note-sticky" : "hourglass-half"; } }
     }
 
     // ---------------------------------------------------------------- the engine
-    public class ClockEngine
+    public partial class ClockEngine
     {
         public readonly IClock Clock;
         public ClockData D;
@@ -463,6 +475,8 @@ namespace HallowClock
                     D.Reminders.Remove(r); changed = true;
                     fired.Add(Make(Kinds.Reminder, r.Id, "Reminder", r.Text, T.Utc(r.DueTicks), now, why));
                 }
+            if (TickCountdowns(now, why, fired)) changed = true;   // 1.7
+            if (TickSequences(now, why, fired)) changed = true;
             // nobody answered for a while: it stops ringing by itself
             List<Alert> stopped;
             lock (Ringing) { stopped = Ringing.Where(x => (now - x.FiredUtc).TotalMinutes >= AutoDismissMinutes).ToList(); foreach (var x in stopped) Ringing.Remove(x); }
@@ -477,11 +491,12 @@ namespace HallowClock
                 foreach (var f in fired)
                 {
                     var w = AwayLog.Why(f, here);
+                    if (w != null && f.Sequence) D.Away.RemoveAll(x => x.ItemId == f.ItemId && x.Kind == f.Kind);   // 1.7: a sequence is on the list once, with its latest step
                     // a late ring while you're here says "Missed at 07:00 ..." on its own card - that's been said already
                     if (w != null) { AwayLog.Add(D.Away, f, w, f.Missed && here == null); changed = true; }
                 }
             }
-            foreach (var f in fired) { lock (Ringing) Ringing.Add(f); var h = Fired; if (h != null) try { h(f); } catch { } }
+            foreach (var f in fired) { if (!f.Brief) lock (Ringing) Ringing.Add(f); var h = Fired; if (h != null) try { h(f); } catch { } }
             if (changed || fired.Count > 0) Change();
             return fired;
         }
@@ -553,11 +568,13 @@ namespace HallowClock
                 {
                     u.Index = D.Reminders.FindIndex(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase));
                     if (u.Index >= 0) { u.Kind = Kinds.Reminder; u.Reminder = D.Reminders[u.Index]; }
+                    else if ((u.Countdown = CountdownById(id)) != null) { u.Kind = "countdown"; u.Index = D.Countdowns.IndexOf(u.Countdown); }   // 1.7
+                    else if ((u.Sequence = SequenceById(id)) != null) { u.Kind = "sequence"; u.Index = D.Sequences.IndexOf(u.Sequence); }
                 }
             }
             if (D.Pomodoro.On && string.Equals(D.Pomodoro.TimerId, id, StringComparison.OrdinalIgnoreCase)) { D.Pomodoro.On = false; D.Pomodoro.TimerId = null; u.Pomodoro = true; }   // 1.3: its timer removed = the pomodoro stops
             var n = D.Timers.RemoveAll(t => string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase)) + D.Reminders.RemoveAll(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase))
-                + D.Alarms.RemoveAll(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase));
+                + D.Alarms.RemoveAll(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase)) + D.Countdowns.RemoveAll(x => x == u.Countdown) + D.Sequences.RemoveAll(x => x == u.Sequence);
             if (u.Kind != null) lastDeleted = u;
             DismissItem(id); if (n > 0) Change(); return n > 0;
         }
@@ -566,8 +583,8 @@ namespace HallowClock
         public class Deleted
         {
             public string Kind; public int Index; public DateTime AtUtc; public bool Pomodoro;
-            public ClockTimer Timer; public Alarm Alarm; public Reminder Reminder;
-            public string Id { get { return Timer != null ? Timer.Id : Alarm != null ? Alarm.Id : Reminder != null ? Reminder.Id : null; } }
+            public ClockTimer Timer; public Alarm Alarm; public Reminder Reminder; public Countdown Countdown; public Sequence Sequence;   // 1.7: the last two
+            public string Id { get { return Timer != null ? Timer.Id : Alarm != null ? Alarm.Id : Reminder != null ? Reminder.Id : Countdown != null ? Countdown.Id : Sequence != null ? Sequence.Id : null; } }
         }
         public const double UndoSeconds = 8;
         Deleted lastDeleted;
@@ -590,6 +607,8 @@ namespace HallowClock
             }
             else if (u.Alarm != null) { if (AlarmById(u.Alarm.Id) == null) D.Alarms.Insert(Math.Max(0, Math.Min(u.Index, D.Alarms.Count)), u.Alarm); }
             else if (u.Reminder != null) { if (ReminderById(u.Reminder.Id) == null) D.Reminders.Insert(Math.Max(0, Math.Min(u.Index, D.Reminders.Count)), u.Reminder); }
+            else if (u.Countdown != null) { if (CountdownById(u.Countdown.Id) == null) D.Countdowns.Insert(Math.Max(0, Math.Min(u.Index, D.Countdowns.Count)), u.Countdown); }   // 1.7
+            else if (u.Sequence != null) { if (SequenceById(u.Sequence.Id) == null) D.Sequences.Insert(Math.Max(0, Math.Min(u.Index, D.Sequences.Count)), u.Sequence); }
             Change(); return u.Kind;
         }
 
@@ -744,6 +763,7 @@ namespace HallowClock
                 if (a.SkipTicks > 0) { a.SkipTicks = first.Ticks; first = Schedule.Next(a, first, ZoneOf(a)); }   // 1.2: still skipping the next one
                 a.NextTicks = first.Ticks;
             }
+            RezoneCountdowns();   // 1.7
             Change();
         }
         public Alarm NextAlarm() { return D.Alarms.Where(a => a.On && a.NextTicks > 0 || a.SnoozeTicks > 0).OrderBy(a => a.SnoozeTicks > 0 ? a.SnoozeTicks : a.NextTicks).FirstOrDefault(); }
@@ -803,6 +823,7 @@ namespace HallowClock
             var until = Now.AddMinutes(S.SnoozeMinutes);
             foreach (var x in l)
             {
+                if (Snooze17(x, until)) continue;   // 1.7: a countdown's day, a sequence
                 if (x.Kind == Kinds.Alarm) { var a = AlarmById(x.ItemId); if (a != null) a.SnoozeTicks = until.Ticks; }
                 else if (x.Kind == Kinds.Timer) { var t = Timer(x.ItemId); if (t != null) { t.LeftSec = S.SnoozeMinutes * 60.0; t.EndTicks = until.Ticks; t.State = TimerStates.Running; } }
                 else if (x.Kind == Kinds.Reminder) D.Reminders.Add(new Reminder { Id = x.ItemId, Text = x.Text, DueTicks = until.Ticks, CreatedTicks = Now.Ticks });
@@ -879,6 +900,10 @@ namespace HallowClock
                 { "focusToday", FocusToday().Sessions }, { "focusMinutesToday", (int)Math.Round(FocusToday().Minutes) },
                 { "sleepTimerOn", Sleep.On }, { "sleepTimerSeconds", Sleep.On ? (object)(int)Math.Ceiling(Sleep.Left(now)) : null }, { "sleepCountdown", Sleep.Counting },
                 { "worldClocksPinned", D.Clocks.Count(c => c.Pinned) },
+                // 1.7: how many countdowns / sequences, and how they stand - never a name or a date
+                { "countdowns", D.Countdowns.Count }, { "countdownsToday", D.Countdowns.Count(c => Look(c).Today) }, { "countdownsPassed", D.Countdowns.Count(c => Look(c).Passed) },
+                { "sequences", D.Sequences.Count }, { "sequencesRunning", D.Sequences.Count(q => q.Run != null && q.Run.State == RunStates.Running) },
+                { "sequencesPaused", D.Sequences.Count(q => q.Run != null && q.Run.State == RunStates.Paused) }, { "sequencesWaiting", D.Sequences.Count(q => q.Run != null && q.Run.State == RunStates.Waiting) },
             };
         }
 

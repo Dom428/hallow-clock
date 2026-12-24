@@ -1,5 +1,11 @@
-Hallow Clock 1.6
+Hallow Clock 1.7
 ================
+
+What's new in 1.7: Countdowns - days until a release, a trip or a birthday, once or every year, with a quiet notice on the day if
+you like. Type "GTA on 19 November" or fill in the date. Sequences on the Timers page - steps that follow each other for as many
+rounds as you like (30 s work, 10 s rest, 8 times; or wash, then dryer) with a sound at each change, pause, skip, and "Wait for
+me first". They stay right through sleep and a restart. The "World clocks" tab is now called "World".
+Switches, tabs and option buttons work for screen readers and other accessibility tools.
 
 What's new in 1.6: world clocks by city - search a city, country, zone or offset, see day or night, pin up to 3 to the tray
 tooltip - and a time zone converter that follows summer time. A Focus page with sessions per day, the last 7 days and a streak.
@@ -46,6 +52,8 @@ Desktop shortcuts. Uninstall from Windows Settings > Apps (or run Uninstall.ps1)
   "on 3 Dec at 9 dentist".
 - A Missed list of what rang while you were away (last 24 hours, this PC only).
 - World clocks (no internet needed).
+- Countdowns to a date, once or every year.
+- Sequences: timed steps one after another, repeated for some rounds.
 - An optional mini timer overlay: click-through, always on top, in a corner you choose.
 
 During a full-screen game Hallow Clock never takes focus and never minimises the game: alerts show on another monitor if you

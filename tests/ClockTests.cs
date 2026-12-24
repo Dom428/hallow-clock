@@ -79,6 +79,12 @@ namespace HallowClock.Tests
                 Media16();
                 Alarms16();
                 Pages16();
+                Countdowns17();   // 1.7
+                Notices17();
+                Typed17();
+                Sequences17();
+                Deliver17();
+                Pages17();
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }
             Family.Stopping = true;
@@ -502,7 +508,7 @@ namespace HallowClock.Tests
             Ok(C("snooze " + aid) == "ok {\"snoozed\":1,\"minutes\":9}", "pipe: snooze <id>");
             Ok(C("dismiss") == "ok {\"dismissed\":2}" && c.E.RingingNow().Count == 0, "pipe: dismiss (all)");
             Ok(C("cancel " + tid) == "ok" && c.E.Timer(tid) == null, "pipe: cancel <id>");
-            Ok(C("open timers") == "ok" && C("open nowhere").StartsWith("error use open [timers|alarms|stopwatch|focus|reminders|clocks|missed|settings]"), "pipe: open <page> (test mode shows no window)");
+            Ok(C("open timers") == "ok" && C("open nowhere").StartsWith("error use open [timers|alarms|stopwatch|focus|reminders|clocks|countdowns|missed|settings]"), "pipe: open <page> (test mode shows no window)");
             var menu = C("menu");
             Ok(menu.StartsWith("ok {\"app\":\"Clock\",\"items\":[") && menu.Contains("\"timer5\"") && menu.Contains("Start the stopwatch") && menu.Contains("\"overlay\""), "pipe: menu for Hallow Hub's icon");
             int before = c.E.D.Timers.Count;

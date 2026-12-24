@@ -79,7 +79,7 @@ namespace HallowClock
             return b;
         }
         // the alert card: on the main monitor outside games, or on another monitor while a game runs. Snooze / Dismiss / Open.
-        public static FrameworkElement Alert(Alert a, int snoozeMinutes, Action snooze, Action dismiss, Action open)
+        public static FrameworkElement Alert(Alert a, int snoozeMinutes, Action snooze, Action dismiss, Action open, Action ready = null)
         {
             var card = new Border { Width = 340, Background = Ui.Res("Panel"), BorderBrush = Accent.Brush, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Focusable = false, Cursor = Cursors.Arrow };
             var sp = new StackPanel { Margin = new Thickness(16, 12, 14, 14) };
@@ -95,9 +95,10 @@ namespace HallowClock
             if (a.Missed) txt.Children.Add(new TextBlock { Text = a.MissedNote, FontSize = 11.5, Foreground = Pal.B("#FFB060"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 5, 0, 0) });
             row.Children.Add(txt); sp.Children.Add(row);
             var btns = new WrapPanel { Margin = new Thickness(40, 12, 0, 0) };
-            btns.Children.Add(Link("Dismiss", true, dismiss));
+            if (ready != null) btns.Children.Add(Link("Start step", true, ready));   // 1.7: a sequence that waits for you
+            btns.Children.Add(Link("Dismiss", ready == null, dismiss));
             btns.Children.Add(Link("Snooze " + snoozeMinutes + " min", false, snooze));
-            if (open != null) btns.Children.Add(Link("Open", false, open));
+            if (open != null && ready == null) btns.Children.Add(Link("Open", false, open));
             sp.Children.Add(btns);
             card.Child = sp;
             TextElement.SetFontFamily(card, new FontFamily("Segoe UI"));
@@ -114,7 +115,7 @@ namespace HallowClock
             line.Inlines.Add(new Run(a.Title ?? ""));
             if (!string.IsNullOrEmpty(a.Text)) line.Inlines.Add(new Run("  ·  " + a.Text) { FontWeight = FontWeights.Normal });
             sp.Children.Add(line);
-            var sub = a.Missed ? a.MissedNote : "Hallow Clock - dismiss or snooze after your game, or from Hallow Remote";
+            var sub = a.Missed ? a.MissedNote : a.Brief ? a.Sub : "Hallow Clock - dismiss or snooze after your game, or from Hallow Remote";
             sp.Children.Add(new TextBlock { Text = sub, FontSize = 11, Foreground = a.Missed ? Pal.B("#FFB060") : Pal.B("#8F88A0"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) });
             d.Children.Add(sp); b.Child = d;
             TextElement.SetFontFamily(b, new FontFamily("Segoe UI"));
@@ -136,6 +137,17 @@ namespace HallowClock
                 row.Children.Add(new TextBlock { Text = string.IsNullOrWhiteSpace(t.Label) ? T.Minutes(Math.Round(t.TotalSec / 60.0, 1)) + " min" : t.Label, FontSize = 12, Foreground = Pal.B("#8F88A0"), MaxWidth = 150, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
                 sp.Children.Add(row);
             }
+            // 1.7: a timer sequence - its step, the round, and what's left of the step
+            foreach (var q in e.D.Sequences.Where(x => x.Run != null).OrderBy(x => x.Run.State == RunStates.Running ? 0 : 1).ThenBy(x => x.StepLeft(now)).Take(2))
+            {
+                bool on = q.Run.State == RunStates.Running, wait = q.Run.State == RunStates.Waiting;
+                var row = new DockPanel { Margin = new Thickness(0, 1, 0, 1) };
+                var ic = Icons.Make(on ? "hourglass-half" : "pause", 11, on ? Accent.Brush : Pal.B("#8F88A0")); ic.Margin = new Thickness(0, 0, 7, 0); ic.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(ic, Dock.Left); row.Children.Add(ic);
+                var time = new TextBlock { Text = wait ? "Ready?" : T.Span(q.StepLeft(now)), FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = Pal.B("#ECE8F4"), Margin = new Thickness(12, 0, 0, 0), FontFamily = new FontFamily("Segoe UI Semibold, Segoe UI"), VerticalAlignment = VerticalAlignment.Center };
+                DockPanel.SetDock(time, Dock.Right); row.Children.Add(time);
+                row.Children.Add(new TextBlock { Text = q.Now.Name + (q.Rounds > 1 ? "  " + q.Run.Round + "/" + q.Rounds : ""), FontSize = 12, Foreground = Pal.B("#8F88A0"), MaxWidth = 150, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
+                sp.Children.Add(row);
+            }
             if (e.Watch.Running)
             {
                 var row = new DockPanel { Margin = new Thickness(0, 1, 0, 1) };
@@ -153,7 +165,7 @@ namespace HallowClock
             TextElement.SetFontFamily(b, new FontFamily("Segoe UI"));
             return b;
         }
-        public static bool MiniHasSomething(ClockEngine e) { return e.D.Timers.Any(t => t.Running || t.State == TimerStates.Paused) || e.Watch.Running || e.RingingNow().Count > 0; }
+        public static bool MiniHasSomething(ClockEngine e) { return e.D.Timers.Any(t => t.Running || t.State == TimerStates.Paused) || e.D.Sequences.Any(q => q.Run != null) || e.Watch.Running || e.RingingNow().Count > 0; }
     }
 
     // ---------------- the real notifier: draws the cards / banners and plays the sound (never in test mode or --snap)
@@ -170,13 +182,13 @@ namespace HallowClock
             Hide(a.Id);
             if (r.Way == Way.Toast)
             {
-                try { WinToast.Show(Toasts.Aumid, Toasts.Xml(a.Title, a.Missed ? (a.Text == null ? "" : a.Text + " - ") + a.MissedNote : a.Text ?? "Time's up"), () => c.Ui(() => c.OpenMain("timers"))); return; }
+                try { WinToast.Show(Toasts.Aumid, Toasts.Xml(a.Title, a.Missed ? (a.Text == null ? "" : a.Text + " - ") + a.MissedNote : a.Text ?? "Time's up"), () => c.Ui(() => c.OpenMain(a.Quiet ? "countdowns" : "timers"))); return; }
                 catch { r = new Route { Way = Way.Card, Monitor = r.Monitor, Corner = Corners.TopRight }; }
             }
             var mon = r.Monitor ?? Monitors.Pick(Monitors.All(), "auto"); if (mon == null) return;
             bool banner = r.Way == Way.Banner;
             var id = a.Id;
-            FrameworkElement content = banner ? Cards.Banner(a) : Cards.Alert(a, c.S.SnoozeMinutes, () => c.Snooze(id), () => c.Dismiss(id), r.Way == Way.Card ? (Action)(() => c.OpenMain("timers")) : null);
+            FrameworkElement content = banner ? Cards.Banner(a) : Cards.Alert(a, c.S.SnoozeMinutes, () => c.Snooze(id), () => c.Dismiss(id), r.Way == Way.Card ? (Action)(() => c.OpenMain(a.Quiet ? "countdowns" : "timers")) : null, c.ReadyFor(a));
             var w = new NoFocusWindow(content, mon.WX + 20, mon.WY + 20, banner) { Monitor = mon, Corner = r.Corner ?? Corners.TopRight, Id = id };
             w.Dismissed += () => { live.Remove(w); Reflow(); };
             live.Add(w); while (live.Count(x => !x.Closed) > 4) live.First(x => !x.Closed).Close();

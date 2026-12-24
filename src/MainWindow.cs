@@ -19,7 +19,7 @@ namespace HallowClock
     {
         readonly Controller c; ClockEngine E { get { return c.E; } } ClockSettings S { get { return c.S; } }
         public string Page = "timers";
-        static readonly string[] PageNames = { "Timers", "Alarms", "Stopwatch", "Focus", "Reminders", "World clocks", "Missed", "Settings" };   // 1.5: Missed; 1.6: Focus
+        static readonly string[] PageNames = { "Timers", "Alarms", "Stopwatch", "Focus", "Reminders", "World clocks", "Countdowns", "Missed", "Settings" };   // 1.5: Missed; 1.6: Focus; 1.7: Countdowns
         ContentControl body; StackPanel nav; ScrollViewer scroll;
         bool closingForReal; string shape;
         readonly List<Action> live = new List<Action>();   // updated twice a second without rebuilding the page
@@ -68,6 +68,7 @@ namespace HallowClock
                 if (t != null) { editing = t.Id; editName = t.Label ?? ""; }
                 else if (a != null) { editing = a.Id; editAlarm = AlarmDraft.Of(a); }
                 else if (r != null) { editing = r.Id; editName = r.Text ?? ""; editWhen = ""; }
+                else Edit17(id);   // 1.7: a countdown, a sequence
             }
             Refresh();
         }
@@ -89,7 +90,7 @@ namespace HallowClock
                 E.LocalNow.ToString("yyyyMMddHHmm", Inv) + Look.IsLight + "|" + editing + "|" + E.Pomodoro.On + E.Pomodoro.Phase + E.Pomodoro.Round + E.Pomodoro.TimerId + "|" +   // 1.3
                 (E.LastDeleted == null ? "" : E.LastDeleted.Id + E.LastDeleted.AtUtc.Ticks) + "|" +   // 1.4: the undo bar comes and goes
                 string.Join(",", E.D.Away.Select(x => x.AlertId + x.FiredTicks + x.Seen)) + "|" +   // 1.5: the Missed list and its bar
-                string.Join(",", E.D.Clocks.Select(x => x.Zone + x.Label + x.Pinned)) + "|" + E.SleepShape() + "|" + E.FocusToday().Sessions + "|" + S.Use24h;   // 1.6
+                string.Join(",", E.D.Clocks.Select(x => x.Zone + x.Label + x.Pinned)) + "|" + E.SleepShape() + "|" + E.FocusToday().Sessions + "|" + S.Use24h + "|" + Shape17();   // 1.6, 1.7
         }
 
         FrameworkElement Build()
@@ -110,7 +111,7 @@ namespace HallowClock
             {
                 var id = Controller.PageIds[i];
                 if (id == "settings") continue;   // behind the gear
-                var b = new ToggleButton { Content = PageNames[i], Style = Ui.St("Tab"), Tag = id, ToolTip = PageNames[i] + "  (Ctrl+" + (i + 1) + ")" };   // 1.6: Ctrl+1..8
+                var b = new SwitchToggle { Content = id == "clocks" ? "World" : PageNames[i], Style = Ui.St("Tab"), Padding = new Thickness(9, 0, 9, 0), Tag = id, ToolTip = PageNames[i] + "  (Ctrl+" + (i + 1) + ")" };   // 1.6: Ctrl+1..8
                 b.Click += (s, e) => Go(id);
                 System.Windows.Automation.AutomationProperties.SetName(b, PageNames[i]);
                 nav.Children.Add(b);
@@ -119,7 +120,7 @@ namespace HallowClock
             var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0) };
             var clock = new TextBlock { FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
             right.Children.Add(clock);
-            gear = new ToggleButton { Content = "Settings", Tag = "icon", Style = Ui.St("Ghost"), Padding = new Thickness(9, 8, 9, 8), ToolTip = "Settings", VerticalAlignment = VerticalAlignment.Center };
+            gear = new SwitchToggle { Content = "Settings", Tag = "icon", Style = Ui.St("Ghost"), Padding = new Thickness(9, 8, 9, 8), ToolTip = "Settings", VerticalAlignment = VerticalAlignment.Center };
             gear.Click += (s, e) => Go("settings");
             System.Windows.Automation.AutomationProperties.SetName(gear, "Settings");
             right.Children.Add(gear);
@@ -129,8 +130,9 @@ namespace HallowClock
             var ver = new TextBlock { Text = "v" + Program.Version, FontSize = 11, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(ver, Dock.Right); foot.Children.Add(ver);
             var date = new TextBlock { FontSize = 11, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center }; foot.Children.Add(date);
             var bar = new Border { Background = Ui.Res("Panel"), Height = 28, Child = foot }; DockPanel.SetDock(bar, Dock.Bottom); root.Children.Add(bar);
-            Action upd = () => { var l = E.LocalNow; clock.Text = l.ToString(S.Use24h ? "HH:mm:ss" : "h:mm:ss tt", Inv); date.Text = l.ToString("dddd d MMMM", Inv); };
-            upd(); navClock = upd;
+            Action upd = () => { var l = E.LocalNow; clock.Text = l.ToString(S.Use24h ? "HH:mm:ss" : root.ActualWidth < 900 ? "h:mm tt" : "h:mm:ss tt", Inv);   // 1.7: eight tabs - a narrow window leaves the seconds of the 12-hour clock out
+                date.Text = l.ToString("dddd d MMMM", Inv); };
+            upd(); navClock = upd; root.SizeChanged += (s, e) => { if (e.WidthChanged) upd(); };
             body = new ContentControl();
             scroll = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
             root.Children.Add(scroll);
@@ -174,6 +176,7 @@ namespace HallowClock
                         case "reminders": RemindersPage(sp); break;
                         case "clocks": ClocksPage(sp); break;
                         case "focus": FocusPage(sp); break;   // 1.6
+                        case "countdowns": CountdownsPage(sp); break;   // 1.7
                         case "settings": SettingsPage(sp); break;
                         default: TimersPage(sp); break;
                     }
@@ -254,6 +257,8 @@ namespace HallowClock
                 var d = new DockPanel();
                 var ic = Icons.Make(a.Icon, 24, Accent.Brush); ic.Margin = new Thickness(0, 0, 14, 0); DockPanel.SetDock(ic, Dock.Left); d.Children.Add(ic);
                 var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                var ready = c.ReadyFor(a);   // 1.7: a sequence that waits for you
+                if (ready != null) btns.Children.Add(Btn("Start step", "You're ready - start this step", () => { ready(); Refresh(); }, false));
                 btns.Children.Add(Btn("Snooze " + S.SnoozeMinutes + " min", "Ring again in " + S.SnoozeMinutes + " minutes", () => c.Snooze(id), false));
                 btns.Children.Add(Btn("Dismiss", "Stop it", () => c.Dismiss(id), true));
                 DockPanel.SetDock(btns, Dock.Right); d.Children.Add(btns);
@@ -274,6 +279,7 @@ namespace HallowClock
             if (u.Timer != null) n = string.IsNullOrWhiteSpace(u.Timer.Label) ? T.Minutes(Math.Round(u.Timer.TotalSec / 60.0, 1)) + " min" : u.Timer.Label;
             else if (u.Alarm != null) n = E.AlarmTitle(u.Alarm);
             else if (u.Reminder != null) n = u.Reminder.Text;
+            else if (u.Countdown != null) n = u.Countdown.Name; else if (u.Sequence != null) n = u.Sequence.Name;   // 1.7
             if (n != null && n.Length > 40) n = n.Substring(0, 39) + "\u2026";
             return n;
         }
@@ -376,7 +382,9 @@ namespace HallowClock
             card.Children.Add(row);
             if (FormMessage != null) card.Children.Add(Note(FormMessage, "triangle-exclamation", true));
             sp.Children.Add(Ui.Card(card));
+            RunningSequences(sp);              // 1.7
             sp.Children.Add(PomodoroCard());   // 1.3
+            sp.Children.Add(SequencesCard());  // 1.7
             sp.Children.Add(SleepCard());      // 1.6
 
             if (E.D.Timers.Count == 0) { sp.Children.Add(Note("No timers yet. Pick a preset above, or ask Hallow Remote: \"timer 10 pizza\".", "circle-info", false)); return; }
@@ -511,7 +519,7 @@ namespace HallowClock
                 for (int i = 1; i <= 7; i++)
                 {
                     var dIdx = i % 7;
-                    var chip = new ToggleButton { Content = DayShort[dIdx], Style = Ui.St("Pill"), IsChecked = (d.Days & (1 << dIdx)) != 0, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(11, 5, 11, 5) };
+                    var chip = new SwitchToggle { Content = DayShort[dIdx], Style = Ui.St("Pill"), IsChecked = (d.Days & (1 << dIdx)) != 0, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(11, 5, 11, 5) };
                     chip.Click += (s, e) => { if (chip.IsChecked == true) d.Days |= 1 << dIdx; else d.Days &= ~(1 << dIdx); };
                     rep.Children.Add(chip);
                 }

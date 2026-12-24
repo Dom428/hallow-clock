@@ -25,15 +25,15 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyTitle("Hallow Clock")]
 [assembly: AssemblyProduct("Hallow Clock")]
 [assembly: AssemblyCompany("Hallow")]
-[assembly: AssemblyDescription("Timers, alarms, stopwatch, reminders, world clocks, focus and a sleep timer that work around your games")]
-[assembly: AssemblyVersion("1.6.0.0")]
-[assembly: AssemblyFileVersion("1.6.0.0")]
+[assembly: AssemblyDescription("Timers, alarms, stopwatch, reminders, countdowns, world clocks, focus and a sleep timer that work around your games")]
+[assembly: AssemblyVersion("1.7.0.0")]
+[assembly: AssemblyFileVersion("1.7.0.0")]
 
 namespace HallowClock
 {
     public static class Program
     {
-        public const string Version = "1.6";
+        public const string Version = "1.7";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -325,9 +325,10 @@ namespace HallowClock
             lock (Gate)
             {
                 var now = E.Now; var run = E.D.Timers.Where(x => x.Running).OrderBy(x => x.Remaining(now)).ToList(); var ring = E.RingingNow().Count;
-                t = "Hallow Clock";
+                t = "Hallow Clock"; Sequence sq;
                 if (ring > 0) t += " - " + ring + " ringing";
                 else if (run.Count > 0) t += " - " + (run.Count == 1 ? "timer " : run.Count + " timers, next ") + T.Span(run[0].Remaining(now));
+                else if ((sq = E.D.Sequences.Where(x => x.Run != null).OrderBy(x => x.Run.State == RunStates.Running ? 0 : 1).ThenBy(x => x.StepLeft(now)).FirstOrDefault()) != null) t += " - " + (sq.Run.State == RunStates.Running ? "step " + T.Span(sq.StepLeft(now)) : "sequence " + sq.Run.State) + (sq.Rounds > 1 ? ", round " + sq.Run.Round + " of " + sq.Rounds : "");   // 1.7
                 else { var a = E.NextAlarm(); if (a != null) t += " - alarm " + T.Clock(Schedule.ToLocal(T.Utc(a.SnoozeTicks > 0 ? a.SnoozeTicks : a.NextTicks), E.Clock.Zone), S.Use24h); }
                 // 1.6: the sleep timer, then the pinned world clocks on their own line
                 if (E.Sleep.Counting) t += "\n" + SleepThen.Verb(E.Sleep.Then) + " in " + T.Span(E.Sleep.CountdownLeft(now));
@@ -367,7 +368,8 @@ namespace HallowClock
             if (Tones.Valid(sound)) r.Sound = sound != Tones.Silent && r.Volume > 0 && (gaming ? S.GameSound : true);
             // 1.2 gentle wake: outside games only (in a game it's one short sound anyway)
             r.Ramp = ramp && !gaming && r.Sound && r.Repeats > 1;
-            Push(a);   // 1.3: a notice on your phone through Hallow Remote (when it runs and allows it)
+            Router.Soften(r, a, !gaming && E.RingingNow().Any(x => x.Id != a.Id && !x.Quiet && (a.FiredUtc - x.FiredUtc).TotalSeconds < S.RingSeconds));   // 1.7
+            if (!a.NoPush) Push(a);   // 1.3: a notice on your phone through Hallow Remote (when it runs and allows it)
             Ui(() =>
             {
                 N.Show(a, r);
@@ -389,6 +391,20 @@ namespace HallowClock
             lock (Gate) { before = E.RingingNow(); n = E.Snooze(id); }
             AfterAnswer(before);
             return n;
+        }
+        // 1.7: a sequence button (start, pause, go, skip, stop) - also takes away the card it answered
+        public bool Seq(Func<bool> act)
+        {
+            List<Alert> before; bool ok;
+            lock (Gate) { before = E.RingingNow(); ok = act(); }
+            AfterAnswer(before); WriteStatus(); return ok;
+        }
+        // the card's "Start step" (null = this alert isn't a sequence waiting for you)
+        public Action ReadyFor(Alert a)
+        {
+            if (a == null || !a.Sequence) return null; var id = a.ItemId;
+            lock (Gate) { var q = E.SequenceById(id); if (q == null || q.Run == null || q.Run.State != RunStates.Waiting) return null; }
+            return () => Seq(() => E.SeqGo(id));
         }
         void AfterAnswer(List<Alert> before)
         {
@@ -496,7 +512,7 @@ namespace HallowClock
 
         // ================================================================ the family pipe
         static string Ok(Dictionary<string, object> d) { return "ok " + Family.Json(d); }
-        public static readonly string[] PageIds = { "timers", "alarms", "stopwatch", "focus", "reminders", "clocks", "missed", "settings" };   // 1.5: missed; 1.6: focus
+        public static readonly string[] PageIds = { "timers", "alarms", "stopwatch", "focus", "reminders", "clocks", "countdowns", "missed", "settings" };   // 1.5: missed; 1.6: focus; 1.7: countdowns
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         public static bool Minutes(string s, out double min)
         {
@@ -768,7 +784,7 @@ namespace HallowClock
                         AfterAnswer(before); Flash("hourglass-half", on ? "Pomodoro stopped" : "Pomodoro started - " + S.PomoFocus + " min focus", 2.5); Refresh(); return null;
                     }
                 case "overlay": S.Overlay = !S.Overlay; S.Save(); OverlayChanged(); return null;
-                case "alarms": case "reminders": case "settings": case "timers": case "stopwatch-page": case "clocks": case "missed": case "focus": OpenMain(id == "stopwatch-page" ? "stopwatch" : id); return null;
+                case "alarms": case "reminders": case "settings": case "timers": case "stopwatch-page": case "clocks": case "missed": case "focus": case "countdowns": OpenMain(id == "stopwatch-page" ? "stopwatch" : id); return null;
             }
             return "unknown item";
         }

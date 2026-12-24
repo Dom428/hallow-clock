@@ -395,7 +395,7 @@ namespace HallowClock
                 foreach (var m in SleepChoices)
                 {
                     // (a TextBlock for Content: these length chips have no timer icon)
-                    var mm = m; var chip = new ToggleButton { Content = new TextBlock { Text = m < 60 ? m + " min" : m % 60 == 0 ? m / 60 + " h" : m / 60 + " h " + m % 60 }, Style = Ui.St("Pill"), IsChecked = string.IsNullOrWhiteSpace(sleepCustom) && sleepPick == m, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(11, 5, 11, 5) };
+                    var mm = m; var chip = new SwitchToggle { Content = new TextBlock { Text = m < 60 ? m + " min" : m % 60 == 0 ? m / 60 + " h" : m / 60 + " h " + m % 60 }, Style = Ui.St("Pill"), IsChecked = string.IsNullOrWhiteSpace(sleepCustom) && sleepPick == m, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(11, 5, 11, 5) };
                     chip.Click += (s2, e2) => { sleepPick = mm; sleepCustom = ""; sleepMessage = null; Refresh(); };
                     mins.Children.Add(chip);
                 }

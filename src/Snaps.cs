@@ -93,6 +93,7 @@ namespace HallowClock
                 c.E.StartSleep(30, true, SleepThen.Shutdown); c.E.Sleep.EndTicks = c.E.Now.Ticks; c.GamingNow = () => true; c.SleepStep(); c.GamingNow = () => false;
                 both("timers", "sleep-game");
                 c.CancelSleep();
+                Snaps17(c, mw, dir, look, both);
                 // 1.3.1: Hallow's own dialog (no more Windows MessageBox) - "Install update" over Settings, full width and the narrowest
                 mw.FormMessage = null; mw.Go("settings");
                 Dialog(mw, new Ask("Install Hallow Clock v1.4 now?", "It downloads from Hallow's release page, checks the file, and reopens by itself. Your timers, alarms and settings are kept.", "Install update", "Not now", false), Path.Combine(dir, "dialog-update-" + look + ".png"), 1000);
@@ -107,6 +108,37 @@ namespace HallowClock
                 Piece(Cards.Mini(c.E, c.S.OverlayOpacity), Path.Combine(dir, "overlay-" + look + ".png"), 0);
             }
             Console.WriteLine("Snapshots in " + dir);
+        }
+        // 1.7: countdowns (full, empty, the editor), sequences (saved, the editor, running, waiting for you), their banner / card / overlay
+        static void Snaps17(Controller c, MainWindow mw, string dir, string look, Action<string, string> both)
+        {
+            c.E.Dismiss(null);
+            mw.Go("countdowns"); Snap.Save(mw, Path.Combine(dir, "countdowns-empty-" + look + ".png"), 1000, 0);
+            Seed17(c);
+            both("countdowns", "countdowns");
+            mw.Edit(c.E.D.Countdowns[1].Id); Snap.Save(mw, Path.Combine(dir, "countdown-edit-" + look + ".png"), mw.MinWidth, 0); mw.StopEditing();
+            both("timers", "sequences");
+            mw.Edit(MainWindow.NewSeq); mw.SeqEdit.Rows[1].Wait = true; both("timers", "sequence-edit"); mw.StopEditing();
+            var work = c.E.D.Sequences[0]; var wash = c.E.D.Sequences[1];
+            // (the runs' own times are moved, not the clock)
+            c.E.SeqStart(work.Id); work.Run.Round = 3; work.Run.EndTicks = c.E.Now.AddSeconds(12).Ticks;
+            c.E.SeqStart(wash.Id); wash.Run.EndTicks = c.E.Now.AddSeconds(-1).Ticks; c.E.Tick();
+            both("timers", "sequence-running");
+            var ready = c.E.RingingNow().First(x => x.Sequence);
+            Piece(Cards.Alert(ready, c.S.SnoozeMinutes, null, null, () => { }, () => { }), Path.Combine(dir, "sequence-card-" + look + ".png"), 380);
+            Piece(Cards.Banner(new Alert { Kind = Kinds.Timer, Title = "Rest", Text = "10 s  \u00B7  round 3 of 8", Brief = true, Sub = "Workout  \u00B7  next: Work" }), Path.Combine(dir, "sequence-banner-" + look + ".png"), 480);
+            Piece(Cards.Mini(c.E, c.S.OverlayOpacity), Path.Combine(dir, "sequence-overlay-" + look + ".png"), 0);
+            c.E.SeqStop(work.Id); c.E.SeqStop(wash.Id);
+        }
+        // made-up countdowns and sequences
+        public static void Seed17(Controller c)
+        {
+            var e = c.E; var today = e.LocalNow.Date;
+            Action<string, DateTime, int, bool> cd = (name, day, hour, yearly) => e.AddCountdown(new CountdownSpec { Name = name, Day = day, Hour = hour, Yearly = yearly, Notify = true });
+            cd("Trip to Lisbon", today.AddDays(20), 6, false); cd("Mum\u2019s birthday", new DateTime(1961, 5, 3), -1, true); cd("Concert", today.AddDays(1), 20, false);
+            cd("Space game release", today.AddDays(355), -1, false); cd("Moved in", today.AddDays(-46), -1, false); cd("Exam", today.AddDays(-1), 9, false); cd("Lena\u2019s birthday", new DateTime(1994, today.Month, today.Day), -1, true);
+            e.AddSequence(new SequenceSpec { Name = "Workout", Rounds = 8, Steps = { new SeqStep { Name = "Work", Sec = 30 }, new SeqStep { Name = "Rest", Sec = 10 } } });
+            e.AddSequence(new SequenceSpec { Name = "Laundry", Rounds = 1, Steps = { new SeqStep { Name = "Wash", Sec = 2400 }, new SeqStep { Name = "Dryer", Sec = 3600, Wait = true } } });
         }
         // 1.3.1: a dialog card on its dimmed backdrop over the page that's open, as it shows over the window
         static void Dialog(MainWindow mw, Ask a, string path, double width)

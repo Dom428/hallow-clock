@@ -40,7 +40,7 @@ namespace HallowClock
         // what the list shows: a reminder's words / the timer's or alarm's name, and the line under it
         public string Name { get { return Kind == Kinds.Reminder && !string.IsNullOrWhiteSpace(Text) ? Text : Title; } }
         public string Sub { get { return Kind == Kinds.Reminder ? null : Text; } }
-        public string Icon { get { return Kind == Kinds.Alarm ? "bell" : Kind == Kinds.Reminder ? "note-sticky" : "hourglass-half"; } }
+        public string Icon { get { return ItemId != null && ItemId.StartsWith("d") ? "calendar-days" : Kind == Kinds.Alarm ? "bell" : Kind == Kinds.Reminder ? "note-sticky" : "hourglass-half"; } }
     }
 
     // pure: the list itself (kept on ClockData.Away), the reasons and the words. Everything takes the time in - no clock of its own.

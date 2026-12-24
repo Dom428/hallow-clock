@@ -15,6 +15,7 @@ namespace HallowClock
     {
         public bool Ok; public DateTime Due; public string Text, Error;
         public string When;   // the phrase that was understood ("in 30 min", "at 9pm")
+        public bool HasDate, HasTime;   // 1.7 (countdowns): a day was said / a time of day was said (else 9:00 was filled in)
     }
 
     public static class Remind
@@ -105,6 +106,7 @@ namespace HallowClock
                 if (sec < 1) return Fail("That's no time at all - try \"in 5 min\".");
                 if (sec > 366 * 86400.0) return Fail("That's more than a year away - use an alarm instead.");
                 r.Due = nowLocal.AddSeconds(Math.Round(sec)); r.When = m.Value.Trim();
+                r.HasDate = true; r.HasTime = sec % 86400 != 0;   // 1.7
                 r.Text = TextOf(s.Remove(m.Index, m.Length));
                 r.Ok = true; return r;
             }
@@ -198,6 +200,7 @@ namespace HallowClock
             }
             if (due > nowLocal.AddYears(5)) return Fail("That's more than five years away.");
             r.Due = due; r.Ok = true;
+            r.HasDate = dt.Success || dm.Success || relDays > 0; r.HasTime = tm.Success || part != null;   // 1.7
             // take the phrases out (the later one first, so the earlier index stays right)
             var cut = s;
             var parts = new[] { rel, dt, dm, pm_, tm }.Where(x => x.Success).OrderByDescending(x => x.Index).ToList();
