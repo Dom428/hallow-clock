@@ -20,6 +20,7 @@ namespace HallowClock
         readonly Controller c; ClockEngine E { get { return c.E; } } ClockSettings S { get { return c.S; } }
         public string Page = "timers";
         static readonly string[] PageNames = { "Timers", "Alarms", "Stopwatch", "Focus", "Reminders", "World clocks", "Countdowns", "Missed", "Settings" };   // 1.5: Missed; 1.6: Focus; 1.7: Countdowns
+        static readonly string[] PageIcons = { "hourglass-half", "bell", "stopwatch", "fire", "note-sticky", "globe", "calendar-days", "bell-slash", "gear" };   // 1.8: the bar on the left
         ContentControl body; StackPanel nav; ScrollViewer scroll;
         bool closingForReal; string shape;
         readonly List<Action> live = new List<Action>();   // updated twice a second without rebuilding the page
@@ -95,44 +96,30 @@ namespace HallowClock
 
         FrameworkElement Build()
         {
-            // v1.1: the top bar - the name, text tabs (accent underline on the open page), the time now and the settings gear;
-            // a slim status bar with the date and the version at the bottom
+            // 1.8 (Graphite): the pages are icons in a bar on the left (Rail.cs) with Settings at its bottom; the slim
+            // status bar has the time now, the date and the version
             var root = new DockPanel { LastChildFill = true };
-            var g = new Grid { Height = 52 };
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var title = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(22, 0, 16, 0), VerticalAlignment = VerticalAlignment.Center };
-            title.Children.Add(new TextBlock { Text = "HALLOW", FontSize = 15, FontWeight = FontWeights.Bold, Foreground = Accent.Brush });
-            title.Children.Add(new TextBlock { Text = " Clock", FontSize = 15, FontWeight = FontWeights.SemiBold });
-            g.Children.Add(title);
-            nav = new StackPanel { Orientation = Orientation.Horizontal, ClipToBounds = true };
+            var rail = new Rail(Program.AppIcon(), "Hallow Clock " + Program.Version); DockPanel.SetDock(rail, Dock.Left); root.Children.Add(rail);
+            nav = rail.Pages;
             for (int i = 0; i < Controller.PageIds.Length; i++)
             {
                 var id = Controller.PageIds[i];
                 if (id == "settings") continue;   // behind the gear
-                var b = new SwitchToggle { Content = id == "clocks" ? "World" : PageNames[i], Style = Ui.St("Tab"), Padding = new Thickness(9, 0, 9, 0), Tag = id, ToolTip = PageNames[i] + "  (Ctrl+" + (i + 1) + ")" };   // 1.6: Ctrl+1..8
+                var b = new RailButton(PageNames[i], PageIcons[i], PageNames[i] + "  (Ctrl+" + (i + 1) + ")") { Tag = id };   // 1.6: Ctrl+1..8
                 b.Click += (s, e) => Go(id);
-                System.Windows.Automation.AutomationProperties.SetName(b, PageNames[i]);
                 nav.Children.Add(b);
             }
-            Grid.SetColumn(nav, 1); g.Children.Add(nav);
-            var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0) };
-            var clock = new TextBlock { FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
-            right.Children.Add(clock);
-            gear = new SwitchToggle { Content = "Settings", Tag = "icon", Style = Ui.St("Ghost"), Padding = new Thickness(9, 8, 9, 8), ToolTip = "Settings", VerticalAlignment = VerticalAlignment.Center };
+            var clock = new TextBlock { FontSize = 12.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+            gear = new RailButton("Settings", "gear", "Settings  (Ctrl+,)");
             gear.Click += (s, e) => Go("settings");
-            System.Windows.Automation.AutomationProperties.SetName(gear, "Settings");
-            right.Children.Add(gear);
-            Grid.SetColumn(right, 2); g.Children.Add(right);
-            var top = new Border { Background = Ui.Res("Bg"), Child = g }; DockPanel.SetDock(top, Dock.Top); root.Children.Add(top);
-            var foot = new DockPanel { Margin = new Thickness(22, 0, 22, 0) };
+            rail.End.Children.Add(gear);
+            var foot = new DockPanel { Margin = new Thickness(24, 0, 24, 0) };
             var ver = new TextBlock { Text = "v" + Program.Version, FontSize = 11, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(ver, Dock.Right); foot.Children.Add(ver);
-            var date = new TextBlock { FontSize = 11, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center }; foot.Children.Add(date);
-            var bar = new Border { Background = Ui.Res("Panel"), Height = 28, Child = foot }; DockPanel.SetDock(bar, Dock.Bottom); root.Children.Add(bar);
-            Action upd = () => { var l = E.LocalNow; clock.Text = l.ToString(S.Use24h ? "HH:mm:ss" : root.ActualWidth < 900 ? "h:mm tt" : "h:mm:ss tt", Inv);   // 1.7: eight tabs - a narrow window leaves the seconds of the 12-hour clock out
+            foot.Children.Add(clock); var date = new TextBlock { FontSize = 11, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center }; foot.Children.Add(date);
+            var bar = new Border { Height = 34, Child = foot }; DockPanel.SetDock(bar, Dock.Bottom); root.Children.Add(bar);
+            Action upd = () => { var l = E.LocalNow; clock.Text = l.ToString(S.Use24h ? "HH:mm:ss" : "h:mm:ss tt", Inv);
                 date.Text = l.ToString("dddd d MMMM", Inv); };
-            upd(); navClock = upd; root.SizeChanged += (s, e) => { if (e.WidthChanged) upd(); };
+            upd(); navClock = upd;
             body = new ContentControl();
             scroll = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
             root.Children.Add(scroll);
@@ -150,10 +137,10 @@ namespace HallowClock
             }
             if (Page == "missed" && (IsVisible || Snap.On)) lock (c.Gate) E.SeeAway();   // looking at the list = seen (also what rings while it's open)
             int unseen; lock (c.Gate) unseen = E.AwayUnseen();
-            foreach (var b in nav.Children.OfType<ToggleButton>())
+            foreach (var b in nav.Children.OfType<RailButton>())
             {
                 b.IsChecked = (string)b.Tag == Page;
-                if ((string)b.Tag == "missed") b.Content = unseen > 0 ? "Missed (" + unseen + ")" : "Missed";   // 1.5
+                if ((string)b.Tag == "missed") { b.Content = unseen > 0 ? "Missed (" + unseen + ")" : "Missed"; b.Badge = RailButton.Count(unseen); }   // 1.5
             }
             if (gear != null) gear.IsChecked = Page == "settings";
             live.Clear(); if (navClock != null) live.Add(navClock);
@@ -194,7 +181,7 @@ namespace HallowClock
         }
         static Border Note(string text, string icon, bool warn)
         {
-            var b = new Border { Background = Pal.B("#1A1522"), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 9, 12, 9), Margin = new Thickness(0, 8, 0, 0) };
+            var b = new Border { Background = Pal.B("#131518"), CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 9, 12, 9), Margin = new Thickness(0, 8, 0, 0) };
             var d = new DockPanel();
             var ic = Icons.Make(icon, 13, warn ? Pal.B("#FFB060") : Accent.Brush); ic.Margin = new Thickness(0, 1, 10, 0); ic.VerticalAlignment = VerticalAlignment.Top; DockPanel.SetDock(ic, Dock.Left); d.Children.Add(ic);
             d.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 11.5, Foreground = warn ? Pal.B("#FFB060") : Ui.Res("Muted") });
@@ -225,7 +212,7 @@ namespace HallowClock
             var track = new Grid { Height = 6 };
             track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(fraction, GridUnitType.Star) });
             track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - fraction, GridUnitType.Star) });
-            var bg = new Border { CornerRadius = new CornerRadius(3), Background = Pal.B("#3A3248") }; Grid.SetColumnSpan(bg, 2); track.Children.Add(bg);
+            var bg = new Border { CornerRadius = new CornerRadius(3), Background = Pal.B("#292E35") }; Grid.SetColumnSpan(bg, 2); track.Children.Add(bg);
             if (fraction > 0) track.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = Accent.FillBrush });
             outer.Children.Add(track); return outer;
         }
@@ -253,7 +240,7 @@ namespace HallowClock
             foreach (var a in ring)
             {
                 var id = a.Id;
-                var b = new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 12, 16, 12), Margin = new Thickness(0, 0, 0, 12) };
+                var b = new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 12, 16, 12), Margin = new Thickness(0, 0, 0, 12) };
                 var d = new DockPanel();
                 var ic = Icons.Make(a.Icon, 24, Accent.Brush); ic.Margin = new Thickness(0, 0, 14, 0); DockPanel.SetDock(ic, Dock.Left); d.Children.Add(ic);
                 var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -286,7 +273,7 @@ namespace HallowClock
         void UndoStrip(StackPanel into)
         {
             var u = E.LastDeleted; if (u == null) return;
-            var b = new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 7, 8, 7), Margin = new Thickness(0, 0, 0, 12) };
+            var b = new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 7, 8, 7), Margin = new Thickness(0, 0, 0, 12) };
             var d = new DockPanel();
             var ic = Icons.Make("trash-can", 14, Ui.Res("Muted")); ic.Margin = new Thickness(0, 0, 12, 0); ic.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(ic, Dock.Left); d.Children.Add(ic);
             var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -307,7 +294,7 @@ namespace HallowClock
         {
             if (Page == "missed") return;
             var l = E.AwayList().Where(y => !y.Seen).ToList(); if (l.Count == 0) return;
-            var b = new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 7, 8, 7), Margin = new Thickness(0, 0, 0, 12) };
+            var b = new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 7, 8, 7), Margin = new Thickness(0, 0, 0, 12) };
             var d = new DockPanel();
             var ic = Icons.Make("clock", 14, Accent.Brush); ic.Margin = new Thickness(0, 0, 12, 0); ic.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(ic, Dock.Left); d.Children.Add(ic);
             var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -746,7 +733,7 @@ namespace HallowClock
             row.Children.Add(btns);
             ed.Children.Add(row); ed.Children.Add(preview); show();
             if (editMessage != null) ed.Children.Add(Note(editMessage, "triangle-exclamation", true));
-            return new Border { Background = Ui.Res("PanelHi"), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 12, 4), Margin = new Thickness(-12, 2, -12, 2), Child = ed };
+            return new Border { Background = Ui.Res("PanelHi"), CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 8, 12, 4), Margin = new Thickness(-12, 2, -12, 2), Child = ed };
         }
 
         // ---------------- Settings

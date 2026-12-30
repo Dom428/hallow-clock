@@ -2,6 +2,10 @@
 
 Timers, alarms, a stopwatch and quick reminders that **work around your games**. A Hallow family app for Windows 10 / 11.
 
+**What's new in 1.8:**
+- A new look: neutral black or clean white, rounder corners, and the pages as icons in a slim bar on the left (hover for the name).
+  Settings is at the bottom of the bar, and the time now is at the bottom left. A small number on Missed says how many you haven't seen.
+
 **What's new in 1.7:**
 - **Countdowns** (new page, Ctrl+7): days until a release, a trip, a birthday. A name, a date, a time if you like, and "Every year".
   Type the date in its box (`19 Nov`, `19 Nov 2026`, `2026-11-19`, `friday`, `in 10 days`) or all in the name (`GTA on 19 November`,
@@ -186,7 +190,7 @@ Only this Windows user can open the pipe; never over the network. `--cmd` prints
 
 | Command | Reply |
 |---|---|
-| `ping` | `ok {"app":"Clock","version":"1.7","look":"dark"}` |
+| `ping` | `ok {"app":"Clock","version":"1.8","look":"dark"}` |
 | `status` | `ok` + the same JSON as status.json |
 | `open [timers\|alarms\|stopwatch\|focus\|reminders\|clocks\|countdowns\|missed\|settings]` | `ok` (`missed`: 1.5, `focus`: 1.6, `countdowns`: 1.7) |
 | `alarm <time> [days] [name]` | `ok {"id":"a7","days":"Weekdays","next":"2026-11-30T07:30:00"}` (1.6) - days: `once` `daily` `weekdays` `weekends` `mon,wed,fri` `mon-fri` |

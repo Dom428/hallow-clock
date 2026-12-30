@@ -1,6 +1,10 @@
 # Hallow Clock - roadmap
 
-## 1.7 (this)
+## 1.8 (this)
+- The Graphite look: neutral black or clean white, rounder corners, and the pages as icons in a slim bar on the left (hover for the name). No feature change. The icons move closer
+  together in a low window, so all of them always show.
+
+## 1.7
 - **Countdowns**: a page of days until a date (optional time, every year), sorted by next, passed ones clearable; the date in its own
   box or in the name ("GTA on 19 November"). Stored as a calendar date, so DST and time zones can't make it one off; 29 Feb = 28 Feb in
   ordinary years. Optional quiet notice on the day (once, one sound, the usual game rules).

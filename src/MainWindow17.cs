@@ -262,7 +262,7 @@ namespace HallowClock
             btns.Children.Add(Btn("Cancel", "Close without saving", StopEditing, false));
             ed.Children.Add(btns);
             if (editMessage != null) ed.Children.Add(Note(editMessage, "triangle-exclamation", true));
-            return new Border { Background = Ui.Res("PanelHi"), CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 12, 4, 0), Child = ed };
+            return new Border { Background = Ui.Res("PanelHi"), CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 12, 4, 0), Child = ed };
         }
     }
 }

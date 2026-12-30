@@ -1,5 +1,8 @@
-Hallow Clock 1.7
+Hallow Clock 1.8
 ================
+
+What's new in 1.8: a new look - neutral black or clean white, rounder corners, and the pages as icons in a slim bar on the
+left (hover for the name). Settings is at the bottom of the bar, the time now at the bottom left.
 
 What's new in 1.7: Countdowns - days until a release, a trip or a birthday, once or every year, with a quiet notice on the day if
 you like. Type "GTA on 19 November" or fill in the date. Sequences on the Timers page - steps that follow each other for as many

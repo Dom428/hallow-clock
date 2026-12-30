@@ -278,16 +278,15 @@ namespace HallowClock.Tests
                 var laundry = c.E.D.Sequences[1]; c.E.SeqStop(c.E.D.Sequences[2].Id); c.E.SeqStart(laundry.Id); clock.AdvanceSeconds(2400); c.E.Tick(); t = texts("alarms");
                 Ok(t.Contains("Start step") && t.Any(x => x.Contains("Ready for Dryer?")), "page 1.7: a waiting one can be started from the bar on every page");
                 var mini = Texts(Cards.Mini(c.E, 85)); Ok(mini.Contains("Dryer") && mini.Contains("Ready?"), "overlay: the sequence and that it waits");
-                // the tabs all fit at the narrowest, with the count on Missed and a 12-hour clock
-                foreach (var h24 in new[] { true, false })
+                // 1.8: the page icons all show at the smallest window, the count on Missed too
                 {
-                    c.S.Use24h = h24; c.E.D.Away.Clear(); Snaps.SeedAway(c); mw.Rebuild(); mw.Go("timers"); double tabs = 0, room = 0;
-                    Snap.Save(mw, Path.Combine(Dir, "p17-tabs" + h24 + look + ".png"), mw.MinWidth, 0, v =>
+                    c.E.D.Away.Clear(); Snaps.SeedAway(c); mw.Rebuild(); mw.Go("timers"); double last = 0, room = 0; int n = 0; string badge = null;
+                    Snap.Save(mw, Path.Combine(Dir, "p17-rail" + look + ".png"), mw.MinWidth, mw.MinHeight - 40, v =>
                     {
-                        var nav = Find17<StackPanel>(v).First(x => x.Children.Count == Controller.PageIds.Length - 1 && x.Orientation == Orientation.Horizontal);
-                        tabs = nav.Children.Cast<FrameworkElement>().Sum(x => { x.Measure(new Size(double.PositiveInfinity, 60)); return x.DesiredSize.Width; }); room = ((Grid)nav.Parent).ColumnDefinitions[1].ActualWidth;
+                        var rail = Find17<Rail>(v).First(); rail.Fit(); rail.UpdateLayout(); room = rail.ActualHeight - rail.End.ActualHeight; var bs = rail.Pages.Children.OfType<RailButton>().ToList(); n = bs.Count;
+                        last = bs.Last().TranslatePoint(new Point(0, bs.Last().ActualHeight), rail).Y; badge = bs.Last().Badge;
                     });
-                    Ok(tabs > 300 && tabs + 16 <= room, "tabs: all fit with room for a longer time or count at " + mw.MinWidth + " px, " + (h24 ? "24" : "12") + "-hour clock (" + Math.Round(tabs) + " of " + Math.Round(room) + ")");
+                    Ok(n == Controller.PageIds.Length - 1 && last > 100 && last <= room && badge == "5", "rail: " + n + " pages fit at the smallest window (" + Math.Round(last) + " of " + Math.Round(room) + "), Missed shows " + badge);
                 }
                 c.S.Use24h = true;
                 Ok(mw.PageKey(Key.D6, ModifierKeys.Control) && mw.Page == "clocks" && mw.PageKey(Key.D7, ModifierKeys.Control) && mw.Page == "countdowns" && mw.PageKey(Key.D8, ModifierKeys.Control) && mw.Page == "missed", "keys: Ctrl+6 is still World clocks, Ctrl+7 Countdowns, Ctrl+8 Missed");

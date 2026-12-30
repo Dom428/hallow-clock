@@ -557,8 +557,8 @@ namespace HallowClock.Tests
                 Ok(banner.DesiredSize.Width <= 441 && banner.DesiredSize.Height < 80, "banner: one line even with a long reminder (" + Math.Round(banner.DesiredSize.Width) + " x " + Math.Round(banner.DesiredSize.Height) + ")");
             }
             Look.IsLight = false; Snap.On = false;
-            var dark = Accent.Themed("<x c=\"#16121C\"/>"); Look.IsLight = true; var lightX = Accent.Themed("<x c=\"#16121C\"/>"); Look.IsLight = false;
-            Ok(dark.Contains("#16121C") && lightX.Contains(Look.LBg), "look: the light palette swaps the dark background");
+            var dark = Accent.Themed("<x c=\"#0F1114\"/>"); Look.IsLight = true; var lightX = Accent.Themed("<x c=\"#0F1114\"/>"); Look.IsLight = false;
+            Ok(dark.Contains("#0F1114") && lightX.Contains(Look.LBg), "look: the light palette swaps the dark background");
         }
 
         // ---------------- 1.2: edit in place (the next ring follows, and it survives a restart)

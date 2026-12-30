@@ -218,14 +218,14 @@ namespace HallowClock
     {
         static Border Link(string text, bool accent, Action click)
         {
-            var b = new Border { Background = accent ? Accent.FillBrush : Ui.Res("PanelHi"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(accent ? 0 : 1), CornerRadius = new CornerRadius(7), Padding = new Thickness(12, 5, 12, 6), Margin = new Thickness(0, 0, 8, 0), Cursor = Cursors.Hand, Focusable = false };
+            var b = new Border { Background = accent ? Accent.FillBrush : Ui.Res("PanelHi"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(accent ? 0 : 1), CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 5, 12, 6), Margin = new Thickness(0, 0, 8, 0), Cursor = Cursors.Hand, Focusable = false };
             b.Child = new TextBlock { Text = text, FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = accent ? Accent.FillTextBrush : Ui.Res("Text") };
             if (click != null) b.MouseLeftButtonUp += (s, e) => { e.Handled = true; click(); };
             return b;
         }
         public static FrameworkElement Countdown(string then, double secondsLeft, Action cancel, Action now)
         {
-            var card = new Border { Width = 340, Background = Ui.Res("Panel"), BorderBrush = Pal.B("#FFB060"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Focusable = false, Cursor = Cursors.Arrow };
+            var card = new Border { Width = 340, Background = Ui.Res("Panel"), BorderBrush = Pal.B("#FFB060"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Focusable = false, Cursor = Cursors.Arrow };
             var sp = new StackPanel { Margin = new Thickness(16, 12, 14, 14) };
             var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
             head.Children.Add(new TextBlock { Text = "HALLOW", FontSize = 10.5, FontWeight = FontWeights.Bold, Foreground = Accent.Brush });

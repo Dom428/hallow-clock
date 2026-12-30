@@ -75,7 +75,7 @@ namespace HallowClock
         {
             var tz = Places.Find(w.Zone); if (tz == null) return null;
             var zid = w.Zone; var lab = w.Label; var name = w.Name(tz);
-            var cd = new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 10, 8, 14), Margin = new Thickness(0, 0, 12, 12), Width = 222 };   // four in a row at 1000 px, three at the narrowest
+            var cd = new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 10, 8, 14), Margin = new Thickness(0, 0, 12, 12), Width = 222 };   // four in a row at 1000 px, three at the narrowest
             var st = new StackPanel();
             var hd = new DockPanel();
             var more = Ui.IconBtn("More", "Pin, move or remove", null); more.Padding = new Thickness(6, 4, 6, 4);
@@ -160,7 +160,7 @@ namespace HallowClock
                     txt.Children.Add(new TextBlock { Text = h.Name, FontSize = 13, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
                     txt.Children.Add(new TextBlock { Text = h.Detail + (h.Detail != null && h.Detail.StartsWith("(UTC") ? "" : "  \u00B7  " + Schedule.OffsetText(tz.GetUtcOffset(now))), FontSize = 11, Foreground = Ui.Res("Muted"), TextTrimming = TextTrimming.CharacterEllipsis });
                     d.Children.Add(txt);
-                    var rowB = new Border { Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(-8, 0, -8, 0), CornerRadius = new CornerRadius(6), Background = Brushes.Transparent, Child = d };
+                    var rowB = new Border { Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(-8, 0, -8, 0), CornerRadius = new CornerRadius(9), Background = Brushes.Transparent, Child = d };
                     rowB.MouseEnter += (s, e) => rowB.Background = Ui.Res("PanelHi"); rowB.MouseLeave += (s, e) => rowB.Background = Brushes.Transparent;
                     results.Children.Add(rowB);
                 }
@@ -425,7 +425,7 @@ namespace HallowClock
         void SleepStrip(StackPanel into)
         {
             var s = E.Sleep; if (!s.On || (!s.Counting && !s.Held)) return;
-            var b = new Border { Background = Ui.Res("Panel"), BorderBrush = Pal.B("#FFB060"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 10, 12, 10), Margin = new Thickness(0, 0, 0, 12) };
+            var b = new Border { Background = Ui.Res("Panel"), BorderBrush = Pal.B("#FFB060"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 10, 12, 10), Margin = new Thickness(0, 0, 0, 12) };
             var d = new DockPanel();
             var ic = Icons.Make(s.Then == SleepThen.Shutdown ? "power-off" : "moon", 20, Pal.B("#FFB060")); ic.Margin = new Thickness(0, 0, 14, 0); ic.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(ic, Dock.Left); d.Children.Add(ic);
             var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
